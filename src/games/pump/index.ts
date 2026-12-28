@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WaveMarks } from '../../engine/marks.ts';
 import { Rope } from '../../engine/rope.ts';
 import { RiderView } from '../../engine/rider.ts';
 import type { CameraMode } from '../../engine/stage.ts';
@@ -8,7 +9,7 @@ import { FOILS, foilById, stallSpeed } from '../../sim/foils.ts';
 import type { GameInstance, GameModule, Host } from '../registry.ts';
 import { Bot, STEADY } from './bot.ts';
 import { FALLS } from './coach.ts';
-import { FREE_DEFAULTS, SEAS, freeRide, type FreeOptions } from './free.ts';
+import { FREE_DEFAULTS, SEAS, SEA_NOTES, freeRide, type FreeOptions } from './free.ts';
 import logo from '../../brand/logo.svg';
 import { touch } from '../../engine/touch.ts';
 import { FootGuide } from './guide.ts';
@@ -54,6 +55,7 @@ class PumpGame implements GameInstance {
   private lastShown = 0;
   private rope: Rope | null = null;
   private guide: FootGuide | null = null;
+  private marks: WaveMarks | null = null;
   private wasWet = false;
   private wasOver = false;
   private fitAt = 0;
@@ -93,6 +95,8 @@ class PumpGame implements GameInstance {
     this.rope = null;
     this.guide?.dispose();
     this.guide = null;
+    this.marks?.dispose();
+    this.marks = null;
     this.lab?.sides.forEach((s) => s.view?.dispose());
     this.lab = null;
     this.gates = [];
@@ -107,6 +111,7 @@ class PumpGame implements GameInstance {
     this.host.stage.scene.add(this.rider.group);
     if (lesson.tow) { this.rope = new Rope(); this.host.stage.scene.add(this.rope.mesh); }
     if (lesson.footGuide) { this.guide = new FootGuide(touch.on); this.host.stage.scene.add(this.guide.group); }
+    if (lesson.id === 'free') { this.marks = new WaveMarks(); this.host.stage.scene.add(this.marks.group); }
     this.host.stage.resetCamera();
     this.stepper.reset();
     this.camera = lesson.view;
@@ -266,12 +271,13 @@ class PumpGame implements GameInstance {
 
   private freeTab(): HTMLElement[] {
     const o = this.free;
-    const check = (k: 'trim' | 'cues' | 'tint' | 'fresh' | 'slow', name: string) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o[k], onchange: (e: Event) => { o[k] = (e.target as HTMLInputElement).checked; } }), name);
+    const check = (k: 'guide' | 'trim' | 'cues' | 'tint' | 'fresh' | 'slow', name: string) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: o[k], onchange: (e: Event) => { o[k] = (e.target as HTMLInputElement).checked; } }), name);
     return [h('section', { class: 'detail' }, h('h2', {}, 'Free ride'), h('p', {}, 'Pick your water and practise anything you like.'),
       this.choice('Foil', FOILS.map((f) => [f.id, f.name] as [string, string]), this.foil, (v) => { this.foil = v; }),
       this.choice('Water', Object.entries(SEAS) as [FreeOptions['sea'], string][], o.sea, (v) => { o.sea = v; }),
+      h('p', { class: 'char' }, SEA_NOTES[o.sea]),
       o.sea !== 'flat' && h('label', { class: 'row' }, h('span', {}, 'Wave size'), h('input', { type: 'range', min: 10, max: 100, value: o.size, oninput: (e: Event) => { o.size = Number((e.target as HTMLInputElement).value); } })),
-      h('div', { class: 'checks' }, check('trim', 'Trim the nose for me'), check('cues', 'Show the timing ring'), check('tint', 'Tint rising water'), check('fresh', 'Legs never tire'), check('slow', 'Slow motion')),
+      h('div', { class: 'checks' }, o.sea !== 'flat' && check('guide', 'Show the map and what to catch'), check('trim', 'Trim the nose for me'), check('cues', 'Show the timing ring'), check('tint', 'Tint rising water'), check('fresh', 'Legs never tire'), check('slow', 'Slow motion')),
       h('div', { class: 'cta' }, h('button', { class: 'go play', onclick: () => this.start(freeRide(o), this.foil) }, 'Start free ride')))];
   }
 
@@ -431,6 +437,10 @@ class PumpGame implements GameInstance {
     if (this.guide) {
       this.guide.group.visible = this.mode !== 'menu' && this.fall === 0;
       this.guide.update(s, now, run.view.want ?? 0, run.view.band, this.camera === 'side', stage.pixels, stage.reach, run.view.path);
+    }
+    if (this.marks) {
+      this.marks.group.visible = this.mode !== 'menu' && this.camera === 'chase' && this.fall === 0;
+      this.marks.update(s, run.sim.waves, !!run.view.zone, run.view.meet, active ? dt : 0, now);
     }
     if (active && !pose.dock) stage.wake(s, dt);
     this.gates.forEach((g, i) => {

@@ -28,6 +28,9 @@ export class Hud {
   mode: Mode | null = null;
   /** The map of rising water, one pixel per cell, scaled up when drawn. */
   private readonly cells = h('canvas', { width: 72, height: 14 });
+  /** The same for the larger map in free ride, and the way that is up on it. */
+  private readonly chartCells = h('canvas', { width: 64, height: 36 });
+  private up = 0;
   private sayUntil = 0;
   private fixed: string;
   private shown = new Map<HTMLElement, string>();
@@ -88,6 +91,7 @@ export class Hud {
     this.el.KeyA?.classList.toggle('want', view.want === -1 || landing === 'A');
     this.el.KeyD?.classList.toggle('want', view.want === 1 || landing === 'D');
     e.fill.style.transform = `scaleX(${Math.min(1, Math.max(0, view.progress))})`;
+    e.fill.parentElement!.hidden = run.lesson.id === 'free';
     this.text('label', view.label);
 
     // Gauges ---------------------------------------------------------------
@@ -118,7 +122,10 @@ export class Hud {
     const dt = Math.min(0.1, now - this.lastDraw);
     this.lastDraw = now;
     // The lane is for things a ring can't show. The beat itself is on the press button.
-    const laneOn = !!onDock || run.lesson.id === 'glide' || !!view.wave || (!!view.bump && !view.hideMap);
+    const chart = !!view.chart && !view.hideMap;
+    const laneOn = !!onDock || run.lesson.id === 'glide' || (!view.hideMap && (!!view.wave || !!view.bump || chart));
+    this.root.classList.toggle('with-chart', chart);
+    e.panel.classList.toggle('in-zone', chart && !!view.zone);
     e.panel.hidden = !laneOn;
     // On the dock and in the glide the lane has the words, so on a phone it can sit closer to the button.
     const laneOnly = !!onDock || run.lesson.id === 'glide';
@@ -126,7 +133,8 @@ export class Hud {
     this.dial.root.hidden = !touch.on && laneOnly;
     if (onDock) this.dockLane(run, rest);
     else if (run.lesson.id === 'glide') this.speedLane(run);
-    else if (view.wave) this.waveLane(run, now);
+    else if (chart) this.chartLane(run, dt);
+    else if (view.wave && !view.hideMap) this.waveLane(run, now);
     else if (view.bump && !view.hideMap) this.bumpLane(run);
     this.pressDial(run, s.t + rest, alpha, dt);
   }
@@ -267,6 +275,40 @@ export class Hud {
     }
     g.save();
     g.translate(X(0), Y(0)); g.rotate(s.heading);
+    g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath();
+    g.fillStyle = '#ffffff'; g.fill();
+    g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+    g.restore();
+  }
+
+  /**
+   * The waves around you from above, at the same scale both ways. Green carries you, exactly where the water is tinted.
+   * Lighter water is a crest. Up is the way the waves travel, or your own way where you ride both in and out.
+   */
+  private chartLane(run: LessonRun, dt: number): void {
+    const { sim, view } = run, s = sim.s, v = view.chart!;
+    if (s.over > 0.05) this.word('Let go!', 'press'); else this.word(v.word, v.tone);
+    const [g, w, hh] = this.prep(), m = sim.waves.trains[0], L = (2 * Math.PI) / m.k, px = hh / (1.3 * L);
+    this.up += wrap((v.turn ? s.heading : 0) - this.up) * Math.min(1, dt * 2.5);
+    const cos = Math.cos(this.up), sin = Math.sin(this.up);
+    const cw = this.chartCells.width, ch = this.chartCells.height, c = this.chartCells.getContext('2d')!, img = c.createImageData(cw, ch);
+    const high = sim.waves.trains.reduce((a, b) => a + b.a, 0) || 1;
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+      const right = (((i + 0.5) / cw - 0.5) * w) / px, on = ((0.5 - (j + 0.5) / ch) * hh) / px;
+      const q = sim.waves.sample(s.x + on * cos - right * sin, 0, s.z + on * sin + right * cos, s.t);
+      const f = Math.min(1, Math.max(0, (q.w - 0.08) / 0.37)), k = f * f * (3 - 2 * f), top = 1 + 0.45 * (q.eta / high);
+      img.data.set([34 * top + (134 - 34 * top) * k, 98 * top + (227 - 98 * top) * k, 118 * top + (162 - 118 * top) * k, 255], (j * cw + i) * 4);
+    }
+    c.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.chartCells, 0, 0, w, hh);
+    if (v.target) {
+      const { ahead, side } = v.target, r = Math.min(17, hh * 0.15), edge = (q: number, size: number) => Math.min(size - r - 5, Math.max(r + 5, q));
+      const x = edge(w / 2 + (side * cos - ahead * sin) * px, w), y = edge(hh / 2 - (ahead * cos + side * sin) * px, hh);
+      for (const [color, width] of [[INK, 7], [GOLD, 4]] as const) { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke(); }
+    }
+    g.save();
+    g.translate(w / 2, hh / 2); g.rotate(s.heading - this.up);
     g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath();
     g.fillStyle = '#ffffff'; g.fill();
     g.strokeStyle = INK; g.lineWidth = 2; g.stroke();

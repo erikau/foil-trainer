@@ -53,7 +53,7 @@ How a pump lesson runs:
 - **`PumpGame`** (`index.ts`) holds the menu, modes and progress. `Stepper` turns frame time into fixed steps, and drawing extrapolates by the leftover time. Gameplay logic belongs in the step, not in `frame()`, or results will depend on frame rate.
 - **`Bot`** (`bot.ts`) plays through the same `Controls` as a person, with seeded timing errors. It powers the lesson tests, `scripts/bots.ts`, the in-game demos and the rider behind the menu. It steers by the `TrackerView` and the beats, so a new kind of goal may need bot support before its lesson can be tested or demonstrated.
 
-Free ride is a `Lesson` built from options. The foil lab bypasses `LessonRun` and steps two sims itself.
+Free ride is a `Lesson` built from options. Its waves reuse the lessons' trackers without an end: `linkBumps` for downwind, `holdSwell` for swell, and its own `beachLoop`, where waves shrink towards the beach through `WaveField.size`. It fills in three fields of the `TrackerView` that no lesson uses: `chart` (the larger map), `zone` (a wave carries you now) and `meet` (where the next bump will be at its best). `engine/marks.ts` draws the last two on the water. `tests/free.test.ts` checks that no wave can be ridden without pumping or steering. The foil lab bypasses `LessonRun` and steps two sims itself.
 
 ## Conventions and traps
 
@@ -61,7 +61,7 @@ Free ride is a `Lesson` built from options. The foil lab bypasses `LessonRun` an
 - `foot` is +1 for the front foot (nose down, D) and -1 for the back foot (nose up, A).
 - `LIGHT_TIME` exists twice with different meanings: in `sim.ts` it is how long the rider stays light after a release, and in `rhythm.ts` it is the coached pause between presses.
 - The wave maths exists twice: in `sim/waves.ts` and as GLSL in `engine/water.ts`. Change both together. The shader handles at most 5 wave trains and 4 rough patches.
-- Lesson and foil ids are the keys for saved stars in `localStorage` (`foil-trainer/pump`), so renaming one loses progress. The ids `glide` and `free` also have special cases: `glide` in `index.ts`, `hud.ts` and `bot.ts`, `free` in `index.ts`.
+- Lesson and foil ids are the keys for saved stars in `localStorage` (`foil-trainer/pump`), so renaming one loses progress. The ids `glide` and `free` also have special cases: `glide` in `index.ts`, `hud.ts` and `bot.ts`, `free` in `index.ts` and `hud.ts`.
 - `connect` rides a sea of crossing wave trains (`patchwork`), where bumps are the places the first three trains line up. `bumps.ts` finds them from the phases, so those three must come first and in that order. Tune it against a rider who reacts late, not only the bot: the bot steers well enough to hide an arrow that people can't follow.
 - `downwind` uses the same sea and the same `linkBumps`, in stretches with less help each time (`hideMap`, `hideArrow`). For the flat lulls between them `WaveField.size` goes to 0, and `freshBump` moves the wave clock while nothing shows, so the bumps come back with a new one under the rider. `WaveField.pace` holds that one back until the rider is up to speed; without it, slow riders fall after every lull. The last stretch must stay passable by turning to the side with more green, and not by ignoring the water: `tests/downwind.test.ts` checks both.
 - `engine/sealife.ts` is decoration for the side view only. Keep it below the foil, hazed into the water, one visitor at a time, and never orange (the press cue) or tied to anything in a lesson.

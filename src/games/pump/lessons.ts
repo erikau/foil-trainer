@@ -35,6 +35,12 @@ export interface TrackerView {
   /** No map of the bumps, or no steering arrow: the player reads the water. */
   hideMap?: boolean;
   hideArrow?: boolean;
+  /** Free ride: a larger map, with what to say above it and the wave to catch in metres ahead of you and to your right. */
+  chart?: { word: string; tone: 'light' | 'press' | 'go'; target?: { ahead: number; side: number }; /** Your own way is up, not the waves' way. */ turn?: boolean };
+  /** A wave is carrying you right now. Set only where the game shows it on the water. */
+  zone?: boolean;
+  /** The place on the water where the next wave is best to catch. */
+  meet?: { x: number; z: number };
   /** Ring and tones are off: the player keeps the beat alone. */
   hideCues?: boolean;
   /** Coach line that stays up in place of the lesson's tip. */
@@ -119,7 +125,7 @@ export function periodFor(foil: Foil, mass: number, factor: number, depth = 50):
   }
   return (lo + hi) / 2;
 }
-const swell = (period: number, steep: number, dir = 0, phase = 0, depth = 50): WaveSpec => ({
+export const swell = (period: number, steep: number, dir = 0, phase = 0, depth = 50): WaveSpec => ({
   period, dir, phase, height: phaseSpeed(period, depth) * period * steep,
 });
 
@@ -179,22 +185,11 @@ function roughRun(patches: Patch[]): Tracker & { ratio: () => number } {
   };
 }
 
-/** Bumps from several wave trains, so they grow, fade and have to be linked. */
-export function bumps(foil: Foil, mass: number, steep: number, spread: number): WaveField {
-  const T = periodFor(foil, mass, cruiseRatio(foil));
-  return new WaveField([
-    swell(T, steep, 0, 1.4),
-    swell(T * 0.88, steep * 0.45, spread, 2.1),
-    swell(T * 1.12, steep * 0.45, -spread * 0.8, 4.4),
-    swell(T * 0.62, steep * 0.18, spread * 1.6, 1.2),
-  ]);
-}
-
 /**
  * A sea that is all bumps: two trains cross the main one, and only where the three line up is there a
  * bump. Each carries for some seconds and fades, and by then others have grown to its left and right.
  */
-function patchwork(foil: Foil, mass: number): WaveField {
+export function patchwork(foil: Foil, mass: number): WaveField {
   const T = periodFor(foil, mass, cruiseRatio(foil) * 1.06), steep = 0.052, start = 2.4;
   const specs = [
     swell(T, steep * 0.4, 0, start), swell(T * 0.97, steep * 0.3, 0.65), swell(T * 0.97, steep * 0.3, -0.65),
@@ -207,9 +202,12 @@ function patchwork(foil: Foil, mass: number): WaveField {
   return new WaveField(specs);
 }
 /** Rising water that counts as being carried, m/s, and how long without it before the link is lost, seconds. */
-const LIFT = 0.1, LINK_GAP = 3;
+export const LIFT = 0.1;
+const LINK_GAP = 3;
 interface BumpTracker extends Tracker {
   misses(): number;
+  /** Bumps linked so far. */
+  links(): number;
   /** Forget the bump you were on, such as when the sea goes flat. */
   reset(): void;
 }
@@ -218,11 +216,12 @@ interface BumpTracker extends Tracker {
  * While `alone` the coach says when to leave, but not where to, and goes along with the bump you choose.
  * `hold` also coaches your place on the bump: slip back towards the crest and it is time to pump.
  */
-function linkBumps(links: number, { alone = (): boolean => false, hold = false } = {}): BumpTracker {
+export function linkBumps(links: number, { alone = (): boolean => false, hold = false } = {}): BumpTracker {
   /** The bump being ridden, the one to head for, and the nearest one. */
   let riding = '', aim = '', on = '', lifted = 0, dry = 0, n = 0, lost = 0, idle = 0, was = false, last: number | null = null, rate = 0;
   return {
     misses: () => lost,
+    links: () => n,
     reset() { riding = aim = on = ''; lifted = dry = idle = 0; was = false; },
     update(sim, r, dt) {
       const { s, waves } = sim, m = waves.trains[0], c = m.w / m.k;
@@ -413,8 +412,8 @@ function twoForOne(ride: number, crests: number): Tracker {
 
 /** Where the wave carries you: from just below the crest to halfway down the face, as a share of a wavelength. */
 const POCKET: [number, number] = [0.08, 0.42];
-/** Stay on one wave while it changes speed. Going straight, or keeping one angle, doesn't work for long. */
-function holdSwell(foil: Foil): Tracker & { ratio: () => number } {
+/** Stay on one wave while it changes speed. Going straight, or keeping one angle, doesn't work for long. `endless` repeats the changes. */
+export function holdSwell(foil: Foil, endless = false): Tracker & { ratio: () => number } {
   const fastest = foil.area < 0.08 ? 1.18 : 1.2;
   const parts: { pace: number; hold: number; say: string }[] = [
     { pace: 1, hold: 5, say: 'You’re on it. Stop pumping and feel it carry you.' },
@@ -456,6 +455,7 @@ function holdSwell(foil: Foil): Tracker & { ratio: () => number } {
         else { outside += dt; if (outside > 0.6) held = Math.max(0, held - dt * 1.5); }
         if (held >= parts[part].hold) {
           done += parts[part].hold; held = 0; part++;
+          if (endless && part === parts.length) part = 1;
           if (part < parts.length) say = parts[part].say;
         }
       }

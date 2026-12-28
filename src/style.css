@@ -123,6 +123,11 @@ summary { cursor: pointer; }
 .cue-text[data-cue=light], .cue-text[data-cue=glide] { color: var(--aqua); }
 .cue-text[data-cue=go] { color: var(--gold); }
 .lane { display: block; width: 100%; height: 92px; border-radius: 6px; background: rgb(155 231 228 / .07); }
+.in-zone .lane { box-shadow: 0 0 0 4px #86e3a2; }
+/* Free ride: a larger map of the waves around you. */
+.with-chart .cue-row .rhythm { max-width: 400px; }
+.with-chart .lane { height: 190px; }
+.with-chart .cue-text { left: 50%; }
 .cue-row { width: 100%; display: flex; justify-content: center; align-items: flex-end; }
 .cue-row .rhythm { flex: 1; min-width: 0; }
 
@@ -149,8 +154,15 @@ summary { cursor: pointer; }
 .card > .stars { font-size: 34px; line-height: 1; }
 .card .fix { font-weight: 600; color: var(--aqua); }
 @media (max-width: 720px) { .goal { width: 200px; } }
-@media (max-height: 640px) { .track { height: 110px; } .lane { height: 66px; } .dial { --b: 68px; margin-top: 54px; } }
+@media (max-height: 640px) { .track { height: 110px; } .lane { height: 66px; } .with-chart .lane { height: 130px; } .dial { --b: 68px; margin-top: 54px; } }
 @media (prefers-reduced-motion: reduce) { .arrow { transition: none; } }
+/* On a wide screen the map goes in the corner, clear of the board. */
+@media (min-width: 1000px) {
+  html:not(.touch) .with-chart { --map: 300px; }
+  html:not(.touch) .with-chart .deck { width: calc(100% - 40px); }
+  html:not(.touch) .with-chart .rhythm { position: absolute; left: 0; bottom: 0; width: var(--map); }
+  html:not(.touch) .with-chart :is(.coach, .keys) { max-width: calc(100% - 2 * var(--map) - 32px); }
+}
 .hud:has(+ .overlay) .deck, .hud:has(+ .overlay) .arrow-wrap { visibility: hidden; }
 .leave { position: absolute; top: 20px; left: 20px; background: var(--panel); }
 .touch-row { display: none; }
@@ -190,8 +202,10 @@ button { touch-action: manipulation; }
 .touch .coach { font-size: 15px; line-height: 1.3; padding: 6px 12px; }
 .touch .mode { font-size: 17px; min-width: 70px; margin-left: -4px; padding: 3px 8px; }
 .touch .lane { height: 60px; }
+.touch .with-chart .lane { height: 116px; }
 .touch .rhythm { padding: 30px 8px 8px; }
 .touch .cue-text { left: calc(8px + (100% - 16px) * .3); }
+.touch .with-chart .cue-text { left: 50%; }
 .touch .dial { --b: 124px; margin: 0; }
 .pads .dial { margin: 0 calc(78px - var(--b) / 2) calc(var(--b) * .3) auto; }
 @media (orientation: portrait) {
@@ -206,6 +220,7 @@ button { touch-action: manipulation; }
   .touch .dial { --b: 112px; }
   .pads .dial { margin-bottom: calc(var(--b) * .18); }
   .touch .deck { bottom: 10px; width: calc(100% - 350px); gap: 6px; }
+  .touch .with-chart .lane { height: 84px; }
 }
 @media (max-width: 360px) {
   .touch .goal { width: calc(100% - 192px); padding: 8px 10px; }
@@ -245,6 +260,7 @@ button { touch-action: manipulation; }
   .touch .deck { bottom: 204px; }
   .touch .lane-only .deck { bottom: 164px; }
   .touch .lane { height: 48px; }
+  .touch .with-chart .lane { height: 68px; }
   .touch .track { height: 60px; }
 }
 @media (orientation: landscape) and (max-height: 370px) {
