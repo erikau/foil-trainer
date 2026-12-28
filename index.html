@@ -5,14 +5,54 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="theme-color" content="#c9eef0">
-  <title>Pump Foil Trainer</title>
-  <meta name="description" content="Learn the timing of pump foiling, from your first glide to a 2 km downwind run.">
+  <title>Pump Foil Trainer: learn pump foiling in a free browser game</title>
+  <meta name="description" content="Learn the timing of pump foiling in a free browser game with realistic physics. Lessons take you from your first glide to a 2 km downwind run, on computer or phone.">
+  <!-- Google Search Console rechecks this, so keep it. -->
+  <meta name="google-site-verification" content="lluFenuLFQal9nCiIH7JtK5ifVsKclMd5s108-vnPNQ">
+  <link rel="canonical" href="https://foil-trainer.pages.dev/">
   <link rel="icon" type="image/svg+xml" href="/src/brand/logo.svg">
   <link rel="apple-touch-icon" href="/src/brand/touch-icon.png">
+  <meta name="apple-mobile-web-app-title" content="Foil Trainer">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Pump Foil Trainer">
+  <meta property="og:title" content="Pump Foil Trainer">
+  <meta property="og:description" content="Learn the timing of pump foiling, from your first glide to a 2 km downwind run. Free, in your browser.">
+  <meta property="og:url" content="https://foil-trainer.pages.dev/">
+  <meta property="og:image" content="https://foil-trainer.pages.dev/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Pump Foil Trainer menu beside a rider on a foil board above the water">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": ["VideoGame", "WebApplication"],
+    "name": "Pump Foil Trainer",
+    "url": "https://foil-trainer.pages.dev/",
+    "image": "https://foil-trainer.pages.dev/share.jpg",
+    "description": "A free browser game that teaches the timing of pump foiling, with realistic physics.",
+    "applicationCategory": "GameApplication",
+    "genre": ["Sports", "Simulation", "Educational"],
+    "operatingSystem": "Any",
+    "browserRequirements": "Requires JavaScript and WebGL",
+    "playMode": "SinglePlayer",
+    "inLanguage": "en",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "author": { "@type": "Person", "name": "Erik Tveitnes", "url": "https://www.linkedin.com/in/erik-tveitnes/" }
+  }
+  </script>
 </head>
 <body>
   <div id="scene"></div>
-  <main id="ui"></main>
+  <main id="ui">
+    <noscript>
+      <h1>Pump Foil Trainer</h1>
+      <p>A free browser game that teaches the timing of pump foiling, from your first glide to a 2 km downwind run. Turn on JavaScript to play.</p>
+      <p>Hold to press the board down, then let go to go light. The lessons cover gliding, pumping rhythm, foot pressure, dock starts, turning, and reading swell and downwind bumps. You can also ride freely or compare foil sizes in the foil lab.</p>
+      <p>It works with a keyboard, or by touch on a phone or tablet.</p>
+    </noscript>
+  </main>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
