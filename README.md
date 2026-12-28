@@ -1,5 +1,7 @@
 # Pump Foil Trainer
 
+**[Play it here: foil-trainer.pages.dev](https://foil-trainer.pages.dev)**
+
 A Three.js game that teaches the timing of pump foiling, from a first glide to a 2 km downwind run.
 
     npm install
