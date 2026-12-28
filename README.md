@@ -47,3 +47,9 @@ On a phone or tablet: hold Press, or anywhere on the water, and use the on-scree
 ## What it is and isn't
 
 The physics is tuned to published figures for speed, cadence and pump force, but it is a model. It trains timing, rhythm, height awareness and wave reading. It doesn't train balance or leg strength.
+
+## License and contact
+
+This is an open source trainer, made for fun and learning. It is provided as is, with no warranty. You are free to use, change and share it under the [GNU General Public License v3.0](LICENSE). If you share a changed version, share its source under the same license.
+
+Copyright © 2026 Erik Tveitnes. Questions or ideas? Contact me [on LinkedIn](https://www.linkedin.com/in/erik-tveitnes/).
