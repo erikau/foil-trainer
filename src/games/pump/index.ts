@@ -437,7 +437,7 @@ class PumpGame implements GameInstance {
       m.color.set(on ? 0xff6a2b : i < (run.view.gate ?? 0) ? 0x6fc7c2 : 0xf4f7f5);
       m.emissive.set(on ? 0x6a2000 : 0);
     });
-    sound.ride(s.speed, s.wet, this.mode === 'play' && !pose.dock);
+    sound.ride(s.speed, s.wet, towed, this.mode === 'play' && !pose.dock);
     const cam = pose.dock ? { ...s, x: d!.x + 0.4 } : s;
     stage.frame(cam, run.sim.waves, this.camera, dt, now, run.lesson.showLift ? 1 : 0);
     this.hud?.update(run, now, rest, this.cueAlpha(run), run.lesson.id === 'glide' ? [1.12, 1.45] : null);
@@ -483,7 +483,7 @@ class PumpGame implements GameInstance {
     const [a, b] = lab.sides.map((x) => x.sim.s);
     stage.gap = Math.abs(a.x - b.x);
     stage.frame({ ...a, x: (a.x + b.x) / 2, z: 0, t: Math.max(a.t, b.t) }, lab.sides[0].sim.waves, 'pair', dt, this.now, 0);
-    sound.ride(0, false, false);
+    sound.ride(0, false, false, false);
     const row = (name: string, f: (i: number) => string) => h('tr', {}, h('th', { scope: 'row' }, name), h('td', {}, f(0)), h('td', {}, f(1)));
     const S = lab.sides;
     this.host.ui.querySelector('.lab')?.replaceChildren(h('table', {},

@@ -3,10 +3,11 @@ export class Sound {
   muted = false;
   private ctx: AudioContext | null = null;
   private master!: GainNode;
-  private hum!: OscillatorNode;
-  private humGain!: GainNode;
-  private rush!: BiquadFilterNode;
-  private rushGain!: GainNode;
+  private noise!: AudioBuffer;
+  private boatGain!: GainNode;
+  private wind!: BiquadFilterNode;
+  private windGain!: GainNode;
+  private waterGain!: GainNode;
 
   unlock(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -16,25 +17,40 @@ export class Sound {
     this.master = c.createGain();
     this.master.gain.value = this.muted ? 0 : 0.6;
     this.master.connect(c.destination);
-    this.hum = c.createOscillator();
-    this.hum.type = 'triangle';
-    this.humGain = c.createGain();
-    this.humGain.gain.value = 0;
-    this.hum.connect(this.humGain).connect(this.master);
-    this.hum.start();
-    const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-    const d = buf.getChannelData(0);
+    this.noise = c.createBuffer(1, c.sampleRate * 4, c.sampleRate);
+    const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    const noise = c.createBufferSource();
-    noise.buffer = buf;
-    noise.loop = true;
-    this.rush = c.createBiquadFilter();
-    this.rush.type = 'bandpass';
-    this.rush.Q.value = 0.6;
-    this.rushGain = c.createGain();
-    this.rushGain.gain.value = 0;
-    noise.connect(this.rush).connect(this.rushGain).connect(this.master);
-    noise.start();
+    const source = c.createBufferSource();
+    source.buffer = this.noise;
+    source.loop = true;
+    source.start();
+    const gain = () => { const g = c.createGain(); g.gain.value = 0; g.connect(this.master); return g; };
+
+    this.wind = this.filter('lowpass', 400, 0.3);
+    this.windGain = gain();
+    source.connect(this.wind).connect(this.windGain);
+    this.waterGain = gain();
+    source.connect(this.filter('bandpass', 600, 0.6)).connect(this.waterGain);
+
+    // The tow boat, far ahead: two low notes that drift slowly against each other, with the edge taken off.
+    this.boatGain = gain();
+    const far = this.filter('lowpass', 240, 0.3);
+    far.connect(this.boatGain);
+    for (const f of [92, 92.7]) {
+      const o = c.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      o.connect(far);
+      o.start();
+    }
+  }
+
+  private filter(type: BiquadFilterType, frequency: number, q: number): BiquadFilterNode {
+    const f = this.ctx!.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = frequency;
+    f.Q.value = q;
+    return f;
   }
 
   setMuted(m: boolean): void {
@@ -42,14 +58,16 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.6, this.ctx.currentTime, 0.03);
   }
 
-  /** Foil hum and water noise that follow speed and board contact. */
-  ride(speed: number, wet: boolean, on: boolean): void {
+  /** Wind that follows speed, water when the board touches, and a distant boat while the tow rope is out. All silent when not riding. */
+  ride(speed: number, wet: boolean, towed: boolean, on: boolean): void {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.hum.frequency.setTargetAtTime(70 + speed * 26, t, 0.08);
-    this.humGain.gain.setTargetAtTime(on ? Math.min(0.07, speed * 0.011) : 0, t, 0.1);
-    this.rush.frequency.setTargetAtTime(wet ? 700 : 900 + speed * 190, t, 0.06);
-    this.rushGain.gain.setTargetAtTime(on ? (wet ? 0.4 : 0.03 + speed * 0.008) : 0.02, t, 0.06);
+    // Slow gusts, so the wind never settles into a steady hiss.
+    const gust = 1 + 0.16 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 0.37 + 1);
+    this.wind.frequency.setTargetAtTime((260 + speed * 45) * gust, t, 0.25);
+    this.windGain.gain.setTargetAtTime(on ? Math.min(0.28, speed * 0.04) * gust : 0, t, 0.2);
+    this.waterGain.gain.setTargetAtTime(on && wet ? 0.2 : 0, t, 0.08);
+    this.boatGain.gain.setTargetAtTime(on && towed ? 0.03 : 0, t, on ? 0.5 : 0.15);
   }
 
   private tone(f: number, to: number, len: number, vol: number, type: OscillatorType = 'sine'): void {
@@ -68,5 +86,18 @@ export class Sound {
   cueLight(v = 1): void { this.tone(620, 780, 0.1, 0.2 * v); }
   good(): void { this.tone(880, 1180, 0.12, 0.12); }
   pass(): void { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, f, 0.35, 0.2), i * 110)); }
-  splash(): void { this.tone(160, 50, 0.4, 0.35, 'triangle'); }
+  /** Falling in: a soft thump, then a burst of water that darkens as it settles. */
+  splash(): void {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, n = this.ctx.createBufferSource(), g = this.ctx.createGain(), f = this.filter('lowpass', 3200, 0.3);
+    n.buffer = this.noise;
+    f.frequency.setValueAtTime(3200, t);
+    f.frequency.exponentialRampToValueAtTime(350, t + 1);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.65, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.2);
+    n.connect(f).connect(g).connect(this.master);
+    n.start(t, Math.random() * 2, 1.2);
+    this.tone(130, 50, 0.3, 0.25);
+  }
 }
