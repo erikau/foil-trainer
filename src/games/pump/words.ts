@@ -4,7 +4,7 @@ const SWAPS: [string, string][] = [
   ['A is on the left and D on the right, just like your feet on screen. Keep your thumb on Space.', 'Use your left thumb for the feet and your right thumb for Press.'],
   ['front foot (D)', 'front foot'], ['back foot (A)', 'back foot'], ['Front foot (D)', 'Front foot'], ['Back foot (A)', 'Back foot'],
   ['A and D in quick succession', 'Back and Front in quick succession'],
-  [' (← or →)', ''],
+  [' (← or →)', ''], [' (→)', ''], [' (←)', ''],
   ['The ← and → keys lean you', 'The arrow buttons lean you'],
   ['Let go of Space', 'Let go'],
   ['Esc to change', 'Pause to change'],

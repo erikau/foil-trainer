@@ -74,6 +74,15 @@ describe('pumping on flat water', () => {
 });
 
 describe('waves', () => {
+  it('a sea that dies down is flat, and comes back the same', () => {
+    const w = new WaveField([{ height: 0.8, period: 3, dir: 0.3, phase: 1 }]), full = w.sample(4, -0.3, 2, 5);
+    w.size = 0.5;
+    const half = w.sample(4, -0.3, 2, 5);
+    for (const k of ['eta', 'sx', 'sz', 'u', 'v', 'w'] as const) expect(half[k]).toBeCloseTo(full[k] / 2, 10);
+    expect(w.height(4, 2, 5)).toBeCloseTo(full.eta / 2, 10);
+    w.size = 0;
+    expect(w.sample(4, -0.3, 2, 5).w).toBeCloseTo(0, 10);
+  });
   it('rough patches are calm outside, and slope matches height throughout', () => {
     const w = new WaveField([{ height: 0.2, period: 1.5, dir: 2.6, phase: 0 }, { height: 0.15, period: 1.9, dir: -2.3, phase: 2 }], 50, [{ from: 10, to: 25, strength: 1.2 }]);
     for (const x of [0, 9.9, 25.1, 60]) expect(Math.abs(w.height(x, 0, 3))).toBe(0);

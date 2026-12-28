@@ -4,9 +4,9 @@ import { DOCK_PLAN, STEP_TIME } from './run.ts';
 import { wrap } from './lessons.ts';
 import { holdKey, touch } from '../../engine/touch.ts';
 import type { Input } from '../../engine/input.ts';
-import { REST, pumpRing, pumpWord, type Ring, type Word } from './cue.ts';
+import { PumpMode, REST, pumpRing, pumpWord, type Mode, type Ring, type Word } from './cue.ts';
 import { Dial } from './dial.ts';
-import { GREEN, INK, ORANGE, h, prep, tell } from './dom.ts';
+import { GOLD, GREEN, INK, ORANGE, h, prep, tell } from './dom.ts';
 
 /** Dock start: where the white line sits across the lane, and how many pixels a second takes. */
 const LINE = 0.3, SCALE = 235;
@@ -23,6 +23,11 @@ export class Hud {
   /** Eases the ring out and back in when the player keeps the beat alone. */
   private hide = 1;
   private lastDraw = 0;
+  private readonly pumpMode = new PumpMode();
+  /** Pump or glide right now. Null where the lesson doesn't switch between them. */
+  mode: Mode | null = null;
+  /** The map of rising water, one pixel per cell, scaled up when drawn. */
+  private readonly cells = h('canvas', { width: 72, height: 14 });
   private sayUntil = 0;
   private fixed: string;
   private shown = new Map<HTMLElement, string>();
@@ -48,7 +53,7 @@ export class Hud {
         h('div', { class: 'gauge' }, h('span', { class: 'cap' }, 'Height'),
           h('div', { class: 'track' }, mk('breachZone', 'zone bad top'), mk('touchZone', 'zone bad'), mk('band', 'zone want'), mk('heightMark', 'mark')), mk('heightText', 'num')),
         h('div', { class: 'gauge legs' }, h('span', { class: 'cap' }, 'Legs'), h('div', { class: 'track' }, mk('legs', 'level')), mk('legsText', 'num'))),
-      h('div', { class: 'deck' }, mk('coach', 'coach'),
+      h('div', { class: 'deck' }, h('div', { class: 'coach' }, mk('mode', 'mode'), mk('coach', 'line')),
         h('div', { class: 'cue-row' }, (this.el.panel = h('div', { class: 'panel rhythm' }, mk('cueText', 'cue-text'), this.lane)), !touch.on && this.dial.root),
         h('div', { class: 'keys' }, keys)),
       touch.on && this.pads(use, pad ? hooks.input : null));
@@ -77,6 +82,7 @@ export class Hud {
   update(run: LessonRun, now: number, rest: number, alpha: number, zone: [number, number] | null): void {
     const { sim, view, dock } = run, s = sim.s, e = this.el;
     if (now > this.sayUntil) this.text('coach', view.hint ? tell(view.hint) : this.fixed);
+    this.showMode(run, s.t + rest);
     // On the dock the foot buttons light up just before each foot lands.
     const landing = dock && dock.phase !== 'done' && dock.t + rest > DOCK_PLAN[dock.next].at - 0.12 ? DOCK_PLAN[dock.next].key : '';
     this.el.KeyA?.classList.toggle('want', view.want === -1 || landing === 'A');
@@ -104,7 +110,7 @@ export class Hud {
     this.text('legsText', `${(s.stamina * 100).toFixed(0)}%`);
 
     // Steering -------------------------------------------------------------
-    const off = view.heading === undefined || !run.lesson.keys.includes('lean') ? 0 : wrap(view.heading - s.heading);
+    const off = view.heading === undefined || view.hideArrow || !run.lesson.keys.includes('lean') ? 0 : wrap(view.heading - s.heading);
     e.arrow.classList.toggle('on', Math.abs(off) > 0.2);
     e.arrow.style.transform = `rotate(${off}rad)`;
 
@@ -112,7 +118,7 @@ export class Hud {
     const dt = Math.min(0.1, now - this.lastDraw);
     this.lastDraw = now;
     // The lane is for things a ring can't show. The beat itself is on the press button.
-    const laneOn = !!onDock || run.lesson.id === 'glide' || !!view.wave;
+    const laneOn = !!onDock || run.lesson.id === 'glide' || !!view.wave || (!!view.bump && !view.hideMap);
     e.panel.hidden = !laneOn;
     // On the dock and in the glide the lane has the words, so on a phone it can sit closer to the button.
     const laneOnly = !!onDock || run.lesson.id === 'glide';
@@ -121,10 +127,21 @@ export class Hud {
     if (onDock) this.dockLane(run, rest);
     else if (run.lesson.id === 'glide') this.speedLane(run);
     else if (view.wave) this.waveLane(run, now);
+    else if (view.bump && !view.hideMap) this.bumpLane(run);
     this.pressDial(run, s.t + rest, alpha, dt);
   }
 
-  private word(text: string, cue: 'press' | 'light' | 'glide'): void {
+  private showMode(run: LessonRun, t: number): void {
+    const { lesson, view, dock } = run, now = this.pumpMode.update(run.rhythm, t);
+    const both = !lesson.continuous && lesson.cues !== 'off' && lesson.id !== 'glide' && !view.noPump && !view.hideCues && !(dock && dock.phase !== 'done');
+    this.mode = both ? now : null;
+    this.el.mode.hidden = !this.mode;
+    if (!this.mode) return;
+    this.text('mode', this.mode === 'pump' ? 'Pump' : 'Glide');
+    if (this.el.mode.dataset.mode !== this.mode) this.el.mode.dataset.mode = this.mode;
+  }
+
+  private word(text: string, cue: 'press' | 'light' | 'glide' | 'go'): void {
     this.text('cueText', text);
     if (this.el.cueText.dataset.cue !== cue) this.el.cueText.dataset.cue = cue;
   }
@@ -165,7 +182,7 @@ export class Hud {
       else if (alpha > 0 && !(view.wave && ring.phase === 'rest' && !s.pressed)) word = pumpWord(rhythm, t, s.pressed);
     }
     if (s.over > 0.05 && lesson.id !== 'glide') word = { text: 'Let go!', tone: 'press' };
-    this.dial.update({ ring, word, down: s.pressed, due, alpha: strength, off: !!view.noPump });
+    this.dial.update({ ring, word, down: s.pressed, due, alpha: strength, mode: this.mode, off: !!view.noPump });
   }
 
   /** Lesson 1: speed runs down along the lane and into the band where a pump is due. */
@@ -221,6 +238,39 @@ export class Hud {
     g.beginPath(); g.arc(x, y, off ? 10 + Math.sin(now * 8) : 9, 0, Math.PI * 2);
     g.fillStyle = off ? ORANGE : '#ffffff'; g.fill();
     g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke();
+  }
+
+  /** The water from above, the way it travels up. Green lifts you, and the ring is the next bump. */
+  private bumpLane(run: LessonRun): void {
+    const { sim } = run, s = sim.s, b = run.view.bump!, right = b.dz > 0;
+    if (s.over > 0.05) this.word('Let go!', 'press');
+    else if (b.state === 'ride') this.word('Ride it', 'light');
+    else this.word(right ? 'Go right' : 'Go left', 'go');
+    const [g, w, hh] = this.prep(), m = sim.waves.trains[0], L = (2 * Math.PI) / m.k;
+    // Wide enough for the bumps on both sides, and from the crest behind you to the trough ahead.
+    const WIDE = 2.3 * L, BACK = 0.3 * L, LONG = 0.75 * L, X = (z: number) => (0.5 + z / WIDE) * w, Y = (x: number) => (1 - (x + BACK) / LONG) * hh;
+    const cw = this.cells.width, ch = this.cells.height, c = this.cells.getContext('2d')!, img = c.createImageData(cw, ch);
+    for (let j = 0; j < ch; j++) for (let i = 0; i < cw; i++) {
+      const up = sim.waves.sample(s.x + (1 - (j + 0.5) / ch) * LONG - BACK, 0, s.z + ((i + 0.5) / cw - 0.5) * WIDE, s.t).w;
+      const k = Math.min(1, Math.max(0, up / (m.w * L * 0.022)));
+      img.data.set([40 + 94 * k, 110 + 117 * k, 128 + 34 * k, 255 * (0.35 + 0.65 * k)], (j * cw + i) * 4);
+    }
+    c.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.cells, 0, 0, w, hh);
+    if (b.state !== 'ride') {
+      // The ring sits on the part of the face that carries, and closes as the bump gets to its best.
+      const r = Math.min(hh * 0.36, 13 + Math.max(0, b.dt) * 2.2), x = Math.min(w - r - 4, Math.max(r + 4, X(b.dz)));
+      // Not orange: that means pump.
+      g.strokeStyle = GOLD; g.lineWidth = 4;
+      g.beginPath(); g.ellipse(x, Y(0), r * 1.5, r, 0, 0, Math.PI * 2); g.stroke();
+    }
+    g.save();
+    g.translate(X(0), Y(0)); g.rotate(s.heading);
+    g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(0, 5); g.lineTo(-9, 10); g.closePath();
+    g.fillStyle = '#ffffff'; g.fill();
+    g.strokeStyle = INK; g.lineWidth = 2; g.stroke();
+    g.restore();
   }
 
   /** The dock start as one timeline: steps, back foot, front foot. */

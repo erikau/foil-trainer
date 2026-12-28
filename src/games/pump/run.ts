@@ -98,7 +98,8 @@ export class LessonRun {
   takeMessage(): string | null { const m = this.said; this.said = null; return m; }
 
   private stars(): 1 | 2 | 3 {
-    const t = this.tracker as Tracker & { misses?: () => number; ratio?: () => number };
+    const t = this.tracker as Tracker & { misses?: () => number; ratio?: () => number; rate?: () => 1 | 2 | 3 };
+    if (t.rate) return t.rate();
     if (t.misses) return t.misses() === 0 ? 3 : t.misses() <= 2 ? 2 : 1;
     if (t.ratio) return t.ratio() >= 0.8 ? 3 : t.ratio() >= 0.6 ? 2 : 1;
     return this.lesson.rate(this.sim, this.rhythm);

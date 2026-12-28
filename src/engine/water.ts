@@ -163,7 +163,7 @@ export class Water {
     const u = this.surface.material.uniforms;
     u.uN.value = Math.min(MAX, w.trains.length);
     w.trains.slice(0, MAX).forEach((c, i) => {
-      (u.uA.value as THREE.Vector4[])[i].set(c.a, c.k, c.w, c.phase);
+      (u.uA.value as THREE.Vector4[])[i].set(c.a * w.size, c.k, c.w, c.phase);
       (u.uB.value as THREE.Vector3[])[i].set(c.dx, c.dz, 1);
     });
     u.uPN.value = Math.min(PATCHES, w.patches.length);

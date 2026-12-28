@@ -17,7 +17,7 @@ const MATCH = 0.34;
 const AHEAD = 3;
 /** Fastest a beat may slide, in seconds per second, so the ring closes evenly and never jumps. */
 export const SLIDE_RATE = 0.5;
-/** Warning before the first beat after a glide. */
+/** The usual warning before the first beat after a glide. */
 const NOTICE = 0.55;
 
 export type Cue = 'press' | 'light' | 'glide';
@@ -51,6 +51,8 @@ export class Rhythm {
   rest = false;
   /** Warning before the first beat after a rest, seconds. */
   wake = 1.6;
+  /** Warning before the first beat after a glide, seconds. */
+  notice = NOTICE;
   /** Consecutive pumps that didn't work. */
   struggle = 0;
   /** How much help the coach gives, 0 to 1. Builds with misses and fades slowly with good pumps. */
@@ -185,7 +187,7 @@ export class Rhythm {
       this.gliding = true;
       this.beats = this.beats.filter((b) => b.start <= t);
     }
-    if (this.gliding && !this.canGlide(true)) { this.gliding = false; this.add(t + (this.rested ? this.wake : NOTICE)); this.rested = false; }
+    if (this.gliding && !this.canGlide(true)) { this.gliding = false; this.add(t + (this.rested ? this.wake : this.notice)); this.rested = false; }
     if (!this.gliding) {
       let end = this.beats[this.beats.length - 1]?.end ?? t;
       while (end + this.gap < t + AHEAD) { this.add(end + this.gap); end += this.gap + PRESS_TIME; }

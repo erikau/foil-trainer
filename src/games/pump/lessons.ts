@@ -1,6 +1,7 @@
 import { FOILS, cruiseRatio, stallSpeed, type Foil } from '../../sim/foils.ts';
 import { FoilSim, type FallCause, type SimOptions, type StartState } from '../../sim/sim.ts';
 import { WaveField, phaseSpeed, type Patch, type WaveSpec } from '../../sim/waves.ts';
+import { drift, readBumps, type Bump } from './bumps.ts';
 import { LIGHT_TIME, LINKED, PRESS_TIME, type Rhythm, type Verdict } from './rhythm.ts';
 
 export type LessonFall = FallCause | 'missed-timing' | 'lost-wave';
@@ -29,6 +30,11 @@ export interface TrackerView {
   level?: boolean;
   /** Place on the wave: 0 on the crest, 0.5 in the trough ahead, and how fast that changes. */
   wave?: { p: number; rate: number; zone: [number, number]; caught: boolean };
+  /** The bump to be on: metres sideways to its middle and seconds until its best. Ride it, leave for it, or cross flat water to it. */
+  bump?: { dz: number; dt: number; state: 'ride' | 'leave' | 'cross' };
+  /** No map of the bumps, or no steering arrow: the player reads the water. */
+  hideMap?: boolean;
+  hideArrow?: boolean;
   /** Ring and tones are off: the player keeps the beat alone. */
   hideCues?: boolean;
   /** Coach line that stays up in place of the lesson's tip. */
@@ -97,10 +103,6 @@ const kmh = (v: number) => (v * 3.6).toFixed(0);
 
 const byTiming = (two: number, three: number) => (_: FoilSim, r: Rhythm): 1 | 2 | 3 =>
   r.accuracy >= three ? 3 : r.accuracy >= two ? 2 : 1;
-const byWork = (two: number, three: number) => (s: FoilSim): 1 | 2 | 3 => {
-  const perMetre = s.s.legWork / Math.max(1, s.s.distance) / (s.riderMass / 75);
-  return perMetre <= three ? 3 : perMetre <= two ? 2 : 1;
-};
 const timingStars: [string, string] = ['60% of pumps on time', '85% of pumps on time'];
 
 const flat = (k: number, o: Partial<SimOptions> = {}) => (foil: Foil, mass: number) => ({
@@ -188,6 +190,166 @@ export function bumps(foil: Foil, mass: number, steep: number, spread: number): 
   ]);
 }
 
+/**
+ * A sea that is all bumps: two trains cross the main one, and only where the three line up is there a
+ * bump. Each carries for some seconds and fades, and by then others have grown to its left and right.
+ */
+function patchwork(foil: Foil, mass: number): WaveField {
+  const T = periodFor(foil, mass, cruiseRatio(foil) * 1.06), steep = 0.052, start = 2.4;
+  const specs = [
+    swell(T, steep * 0.4, 0, start), swell(T * 0.97, steep * 0.3, 0.65), swell(T * 0.97, steep * 0.3, -0.65),
+    // Makes some bumps bigger than others, so the better one is not always on the same side.
+    swell(T * 1.1, steep * 0.2, 0.2),
+  ];
+  // Start on the face of a bump that is still growing.
+  const [m, ...sides] = new WaveField(specs).trains;
+  sides.slice(0, 2).forEach((c, i) => { specs[i + 1].phase = start + 2.5 * drift(m, c); });
+  return new WaveField(specs);
+}
+/** Rising water that counts as being carried, m/s, and how long without it before the link is lost, seconds. */
+const LIFT = 0.1, LINK_GAP = 3;
+interface BumpTracker extends Tracker {
+  misses(): number;
+  /** Forget the bump you were on, such as when the sea goes flat. */
+  reset(): void;
+}
+/**
+ * Ride a bump, cross to another before the lift is gone, and so on. Only going from bump to bump counts.
+ * While `alone` the coach says when to leave, but not where to, and goes along with the bump you choose.
+ * `hold` also coaches your place on the bump: slip back towards the crest and it is time to pump.
+ */
+function linkBumps(links: number, { alone = (): boolean => false, hold = false } = {}): BumpTracker {
+  /** The bump being ridden, the one to head for, and the nearest one. */
+  let riding = '', aim = '', on = '', lifted = 0, dry = 0, n = 0, lost = 0, idle = 0, was = false, last: number | null = null, rate = 0;
+  return {
+    misses: () => lost,
+    reset() { riding = aim = on = ''; lifted = dry = idle = 0; was = false; },
+    update(sim, r, dt) {
+      const { s, waves } = sim, m = waves.trains[0], c = m.w / m.k;
+      const { strength, place, bumps } = readBumps(waves, s.x, s.z, s.t), near = bumps[0], up = s.water.w > LIFT;
+      let say: string | undefined;
+      const moved = last === null ? 0 : place - last;
+      last = place;
+      rate += ((moved - Math.round(moved)) / dt - rate) * Math.min(1, dt * 4);
+      idle += dt;
+      dry = up ? 0 : dry + dt;
+      if (near.id !== on) { on = near.id; lifted = 0; }
+      // The last ripple of a dying bump doesn't count as a new one.
+      if (up && strength > 0.5) lifted += dt;
+      if (riding && dry > LINK_GAP) { riding = ''; lifted = 0; lost++; say = 'That one died under you. Next time, leave while it still carries you.'; }
+      if (near.id !== riding && lifted > 1) {
+        if (riding) { n++; say = n === 1 && !r.next ? 'Linked. Rest here until this one fades too.' : 'Linked.'; }
+        else say = hold ? 'You’re on it.' : 'This bump has you.';
+        riding = aim = near.id; idle = 0;
+      }
+      const L = (2 * Math.PI) / m.k, period = L / c;
+      let to = bumps.find((b) => b.id === aim);
+      // Past its best: pick the coming bump that asks for the least sideways speed, and rather a big one.
+      if (!to || to.dt < (aim === riding ? -0.5 : -2.5)) {
+        const cost = (b: Bump) => Math.abs(b.dz) / Math.max(0.5, b.dt - 1) / b.size ** 3;
+        const coming = bumps.filter((b) => b.id !== riding && b.dt > 1.5 && b.dt < period * 3.6 && Math.abs(b.dz) > L * 0.25).sort((a, b) => cost(a) - cost(b));
+        to = !riding && near.dt > 0 ? near : (alone() && Math.abs(s.heading) > 0.25 && coming.find((b) => b.dz * s.heading > 0)) || (coming[0] ?? near);
+        aim = to.id;
+      }
+      const stay = aim === riding || (!riding && up && aim === near.id), there = Math.abs(to.dz) < L * 0.2, way = to.dz > 0 ? 'right (→)' : 'left (←)';
+      // Once there, any small angle will do, so the arrow doesn't swing about.
+      const side = there && Math.abs(s.heading) > 0.1 ? Math.sign(s.heading) : Math.sign(to.dz) || 1;
+      // Out in front of the crest there is speed to spare for turning. Close to it, point straighter.
+      // Past the trough you are still ahead of the same crest, not behind the next.
+      const ahead = place < -0.25 ? place + 1 : place, front = hold ? Math.min(ahead, ahead + rate * 0.8) : ahead;
+      const need = (there ? 0 : Math.atan2(Math.abs(to.dz) / Math.max(1.5, stay ? 2.5 : to.dt - 1.5), c)) + Math.max(0, front - 0.38) * 2.5;
+      const angle = Math.min(need, 0.8, Math.max(0.1, 0.55 + 3 * (front - 0.1)));
+      // Just below the crest and dropping back: a few pumps now, or the bump rolls on without you.
+      const slipping = hold && strength > 0.5 && Math.abs(place) < 0.12 && front < 0.06;
+      r.push = slipping || (!stay && !up);
+      r.notice = 0.9;
+      const pumping = !!r.next, leave = alone() ? 'Fading. Turn now, to the side with more green.' : `Fading. Turn ${way} now, while you still have speed.`;
+      // Said out loud, so it replaces whatever was still on the line.
+      if (!stay && was && up && !pumping && near.id !== aim) say ??= leave;
+      was = stay;
+      return {
+        progress: n / links, label: `${n} of ${links} links`, done: n >= links, say, heading: side * angle,
+        bump: { dz: to.dz, dt: to.dt, state: stay ? 'ride' : up ? 'leave' : 'cross' }, failed: idle > 30 ? 'lost-wave' : undefined,
+        // Whether to pump or glide is on the button. The words here must never say the opposite.
+        hint: slipping ? 'Slipping off the back. Point straight and pump.' : stay ? (pumping ? 'You’re there. Keep it up until the bump lifts you.' : 'It’s carrying you. Look for the next bump.')
+          : there ? (up && !pumping ? 'Here it is. Let it lift you.' : 'You’re there. Keep it up until the bump lifts you.')
+          : alone() && up && !pumping && near.id !== riding ? 'Here it is. Let it lift you.'
+          : up && !pumping && near.id !== aim ? leave : alone() ? 'Head for the green water.' : `Keep going ${way} to the next bump.`,
+      };
+    },
+  };
+}
+
+/** The downwind run in metres, and its stretches: how far each goes and how big the bumps are. */
+const RUN = 2000, STRETCHES = [{ to: 600, size: 1 }, { to: 1250, size: 1.1 }, { to: Infinity, size: 1.2 }];
+/** Seconds the sea takes to die down or build up, and how long you can go the wrong way before the arrow comes back to help. */
+const FADE = 4, FADE_SMALL = 2.5, HELP_AFTER = 1;
+/** Moves a flat sea on to a moment when the next bump is about to grow right under the rider. */
+function freshBump(waves: WaveField, x: number, z: number, t: number, fade: number): void {
+  let best = 0, least = Infinity;
+  for (let i = 0; i < 8000; i++) {
+    const { bumps: [b], place } = readBumps(waves, x, z, t + i * 0.1);
+    const cost = Math.abs(b.dz) / 2 + Math.abs(b.dt - fade - 1) + Math.abs(place - 0.32) * 10;
+    if (cost < least) { least = cost; best = i * 0.1; }
+  }
+  waves.skip(best);
+}
+/**
+ * Link bumps for the whole run, with less help on each stretch: map and arrow, then the arrow, then neither.
+ * Between stretches the sea goes flat for a while, and only pumping keeps you up.
+ */
+function downwindRun(foil: Foil): Tracker & { rate: () => 1 | 2 | 3; carried: () => number } {
+  // A small foil can't stay up on flat water for long.
+  const fade = foil.area < 0.08 ? FADE_SMALL : FADE, rest = foil.area < 0.08 ? 0 : foil.area < 0.1 ? 3 : foil.area < 0.14 ? 6 : 8;
+  /** Seconds in the bumps, and seconds carried by them. */
+  let bumpy = 0.01, lifted = 0;
+  let part = 0, lull = -1, arrow = true, astray = 0, fresh = false, last = false;
+  const link = linkBumps(Infinity, { alone: () => !arrow, hold: true });
+  const carried = () => lifted / bumpy;
+  return {
+    carried, rate: () => (carried() >= 0.8 ? 3 : carried() >= 0.7 ? 2 : 1),
+    update(sim, r, dt) {
+      const { s, waves } = sim, up = s.water.w > LIFT;
+      const base = { progress: s.x / RUN, label: `${Math.max(0, s.x).toFixed(0)} of ${RUN} m, ${Math.round(carried() * 100)}% carried`, done: s.x >= RUN };
+      let say: string | undefined;
+      // Best let the bump go while it carries you, so there is speed to start the lull with.
+      const over = s.x - STRETCHES[part].to;
+      if (lull < 0 && over > 0 && (s.water.w > 0.25 || over > 60)) {
+        lull = 0;
+        say = 'The bumps are dying. Pump now, while you have speed.';
+      }
+      const goal = lull < 0 ? STRETCHES[part].size : 0;
+      waves.size += Math.max(-dt / fade, Math.min(dt / fade, goal - waves.size));
+      // A new bump starts out no faster than you and picks up as you do, so it can't roll away under a slow rider.
+      const m = waves.trains[0], c = m.w / m.k, pace = fresh ? Math.min(1, Math.max(0.7, s.speed / c)) : 1;
+      if (fresh && waves.size >= goal && pace > 0.97) fresh = false;
+      waves.pace += Math.max(-dt * 0.3, Math.min(dt * 0.1, pace - waves.pace));
+      waves.advance(dt);
+      if (lull >= 0) {
+        lull += dt;
+        link.reset();
+        // Start while the last bump still gives you speed, and leave no long rests: speed lost here is hard to win back.
+        r.push = true;
+        if (lull < fade * STRETCHES[part].size + rest) return { ...base, say, heading: 0, bump: { dz: 0, dt: 0, state: 'ride' }, hideMap: true, hint: r.next ? 'Nothing to ride. Keep a calm, steady beat.' : 'Speed to spare. Rest a moment.' };
+        lull = -1; part++;
+        freshBump(waves, s.x, s.z, s.t, fade);
+        fresh = true;
+        say = part === 1 ? 'Here come the bumps, bigger now. No map: follow the arrow and watch the water.' : 'The biggest bumps yet, and no arrow. When one fades, turn to the side with more green.';
+      }
+      bumpy += dt;
+      if (up) lifted += dt;
+      const v = link.update(sim, r, dt), riding = v.bump!.state === 'ride';
+      // Alone, the arrow stays away for as long as you go somewhere useful.
+      astray = !riding && Math.abs(wrap(v.heading! - s.heading)) > 0.3 ? astray + dt : 0;
+      arrow = part < 2 || (arrow ? !riding : astray > HELP_AFTER);
+      // A bump that is still building lifts you a little before it can carry you.
+      if (waves.size < STRETCHES[part].size && s.water.w < 0.35) r.push = true;
+      if (!last && s.x > RUN - 200) { last = true; say = 'Last 200 metres.'; }
+      return { ...v, ...base, say: say ?? v.say, hideMap: part > 0, hideArrow: !arrow };
+    },
+  };
+}
+
 /** Shoaling waves near a beach: a steady period, slowed down by shallow water. */
 export function beachWaves(foil: Foil, mass: number, period0: number, height0: number): WaveField {
   // Faster foils turn in a longer arc, so they need waves that are further apart.
@@ -216,12 +378,6 @@ function askFoot(): (d: number, vy: number, b: [number, number]) => number {
 
 const surviveFor = (seconds: number): Tracker['update'] => (sim) => ({
   progress: sim.s.t / seconds, label: `${Math.min(seconds, sim.s.t).toFixed(0)} of ${seconds} s`, done: sim.s.t >= seconds,
-});
-
-const distanceRun = (metres: number): Tracker['update'] => (sim) => ({
-  progress: sim.s.x / metres, label: `${Math.max(0, sim.s.x).toFixed(0)} of ${metres} m`,
-  done: sim.s.x >= metres, heading: 0,
-  failed: Math.abs(sim.s.z) > 80 ? 'lost-wave' : undefined,
 });
 
 /** Ride a wave in, pump out over the next ones, turn and catch another. */
@@ -676,46 +832,50 @@ export const LESSONS: Lesson[] = [
     tracker: () => twoForOne(3, 3),
   },
   {
-    id: 'connect', title: 'Connect the bumps', skill: 'Read and link downwind bumps',
-    goal: 'Fly 500 metres downwind',
+    id: 'connect', title: 'Connect the bumps', skill: 'Leave one bump for the next',
+    goal: 'Link 8 bumps, one after another',
     steps: [
-      'Glide while a bump lifts you.',
-      'Before it fades, look for the next one.',
-      'Pump to bridge the gap.',
+      'Rest while a bump carries you. It only lasts a few seconds.',
+      'When it fades, turn (← or →) towards the next one at once.',
+      'Pump across the gap while you see Pump. Rest while you see Glide.',
     ],
     briefing: [
-      'Open-water bumps grow, carry you for a few seconds and fade. Before yours dies, look for the next one.',
-      'Glide while you’re lifted. Pump to bridge the gap. Steer towards the steepest water nearby.',
+      'Out at sea, waves from slightly different directions cross. Where they line up there is a bump. It grows, carries you for a few seconds and fades, while others grow to its left and right.',
+      'Straight ahead there is nothing for a long while. So use the last of the lift: turn while you still have speed, pump across the flat water, and let the next bump pick you up.',
+      'The map at the bottom shows the water from above, with you in white. Green is rising water that carries you, and the ring marks the next bump. A link counts if you go no more than three seconds without lift.',
     ],
     tip: 'You don’t need the biggest bump. You need the next one.',
-    keys: ['space', 'lean'], foils: SWELL, timeScale: 1, cues: 'light', view: 'chase', showLift: true,
-    stars: ['Little pumping', 'Hardly any pumping'], rate: byWork(45, 30),
+    keys: ['space', 'lean'], foils: SWELL, timeScale: 0.9, cues: 'full', view: 'chase', showLift: true,
+    stars: ['No more than 2 bumps lost', 'No bumps lost'], rate: () => 1,
     setup: (foil, mass) => ({
-      options: { waves: bumps(foil, mass, 0.04, 0.22), trimDepth: -0.34, wind: { x: 9, z: 0 } },
+      options: { waves: patchwork(foil, mass), trimDepth: -0.34, wind: { x: 9, z: 0 } },
       start: { speed: stallSpeed(foil, mass) * 1.6 },
     }),
-    tracker: () => ({ update: distanceRun(500) }),
+    tracker: () => linkBumps(8),
   },
   {
     id: 'downwind', title: 'Downwind run', skill: 'Everything, for two kilometres',
-    goal: 'Fly 2 km downwind on one set of legs',
+    goal: 'Link bumps for 2 km on one set of legs',
     steps: [
-      'Bigger, messier bumps, and no tint to show the lift.',
-      'Rest on every bump that carries you.',
-      'Your legs won’t last if you pump all the way.',
+      'Three stretches of bumps, each bigger than the last. Link them as in the last lesson.',
+      'Between them the water goes flat. Start pumping early and keep a calm beat until the bumps are back.',
+      'First the map goes, then the arrow. Turn to the side with more green when a bump fades.',
     ],
     briefing: [
-      'Bigger, messier bumps from more directions, and no tint to show the lift. Read the water yourself.',
-      'Your legs won’t last if you pump all the way. Rest on every bump that carries you.',
+      'A downwind run is everything so far in one ride. Let a bump carry you, leave before it dies, pump across the gap, and do it again for two kilometres.',
+      'You also have to hold your place, as on the swell. If you slip back towards the crest, point straight and pump, or the bump rolls on without you.',
+      'In a lull there is nothing to ride. Start pumping while the last bump still gives you speed, and don’t rush the beat.',
+      'On the last stretch you read the water yourself. Green water is rising and carries you, and the next bump grows on the side where there is more of it. If you go the wrong way, the arrow comes back until you’re on a bump again.',
+      'Your legs won’t last if you pump all the way. The more the bumps carry you, the more stars you get.',
     ],
     tip: 'Good downwinders look lazy.',
-    keys: ['space', 'lean'], foils: SWELL, timeScale: 1, cues: 'light', view: 'chase',
-    stars: ['Little pumping', 'Hardly any pumping'], rate: byWork(45, 30),
+    keys: ['space', 'lean'], foils: SWELL, timeScale: 0.9, cues: 'full', view: 'chase', showLift: true,
+    stars: ['Carried by bumps 70% of the time', 'Carried by bumps 80% of the time'], rate: () => 1,
     setup: (foil, mass) => ({
-      options: { waves: bumps(foil, mass, 0.046, 0.3), trimDepth: -0.36, wind: { x: 11, z: 0 } },
+      options: { waves: patchwork(foil, mass), trimDepth: -0.36, wind: { x: 11, z: 0 } },
       start: { speed: stallSpeed(foil, mass) * 1.6 },
     }),
-    tracker: () => ({ update: distanceRun(2000) }),
+    tracker: (foil) => downwindRun(foil),
   },
 ];
 

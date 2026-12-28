@@ -66,7 +66,7 @@ export class Bot {
       }
       this.c.lean = 0;
       if (lesson.keys.includes('lean') && view.heading !== undefined) {
-        const aim = lesson.course || view.wave || Math.cos(view.heading) < 0 ? view.heading : view.heading - s.z * 0.02;
+        const aim = lesson.course || view.wave || view.bump || Math.cos(view.heading) < 0 ? view.heading : view.heading - s.z * 0.02;
         const e = wrap(aim - s.heading) - s.roll * 0.35;
         this.c.lean = e > 0.12 ? 1 : e < -0.12 ? -1 : 0;
       }

@@ -1,4 +1,4 @@
-import type { Ring, Word } from './cue.ts';
+import type { Mode, Ring, Word } from './cue.ts';
 import { AQUA, GREEN, ORANGE, h, prep } from './dom.ts';
 
 /** Canvas size as a multiple of the button. Matches .dial canvas in style.css. */
@@ -15,6 +15,8 @@ export interface DialState {
   due: boolean;
   /** Strength of the ring, 0 to 1. */
   alpha: number;
+  /** Pump or glide, in lessons that have both. */
+  mode: Mode | null;
   /** Pressing isn't part of this step. */
   off: boolean;
 }
@@ -38,13 +40,14 @@ export class Dial {
     this.button.classList.toggle('down', d.down);
     this.button.classList.toggle('due', d.due && !d.down);
     this.root.classList.toggle('off', d.off);
+    if (d.mode) this.root.dataset.mode = d.mode; else delete this.root.dataset.mode;
     this.word.hidden = !d.word || d.off;
     if (d.word && this.word.textContent !== d.word.text) this.word.textContent = d.word.text;
     if (d.word && this.word.dataset.tone !== d.word.tone) this.word.dataset.tone = d.word.tone;
     this.draw(d);
   }
 
-  private draw({ ring, word, down, alpha, off }: DialState): void {
+  private draw({ ring, word, down, alpha, mode, off }: DialState): void {
     const [g, w] = prep(this.canvas);
     if (off || !w) return;
     const c = w / 2, r = w / SPAN / 2 + GAP + TRACK / 2, edge = r + TRACK / 2, far = c - 3;
@@ -53,6 +56,8 @@ export class Dial {
       g.beginPath(); g.arc(c, c, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * share); g.stroke();
     };
     circle(r, TRACK, 'rgb(10 39 48)', 0.72);
+    // A calm, full circle: nothing to press.
+    if (mode === 'glide' && !down) circle(r, TRACK, AQUA, 0.8);
     const color = ring.shown ? AQUA : ORANGE;
     if (ring.phase === 'close') {
       // A halo that shrinks at an even speed shows the moment coming, even from the corner of an eye.

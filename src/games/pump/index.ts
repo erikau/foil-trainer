@@ -13,6 +13,7 @@ import logo from '../../brand/logo.svg';
 import { touch } from '../../engine/touch.ts';
 import { FootGuide } from './guide.ts';
 import { h, tell } from './dom.ts';
+import type { Mode } from './cue.ts';
 import { Hud } from './hud.ts';
 import { LAB_TESTS, LabRun, type LabTest } from './lab.ts';
 import { ADVICE, LESSONS, lessonFoils, nextFoil, type Lesson } from './lessons.ts';
@@ -48,6 +49,7 @@ class PumpGame implements GameInstance {
   private overAt = 0;
   private now = 0;
   private lastCue = '';
+  private lastMode: Mode | null = null;
   private lastPumps = 0;
   private lastShown = 0;
   private rope: Rope | null = null;
@@ -111,6 +113,7 @@ class PumpGame implements GameInstance {
     this.host.stage.ahead = lesson.ahead ?? 0;
     this.fall = 0;
     this.lastCue = '';
+    this.lastMode = null;
     this.lastPumps = this.lastShown = 0;
     this.wasWet = this.wasOver = false;
     if (lesson.dockStart || lesson.course?.dock) this.buildDock(lesson.dockStart ? 0 : -3);
@@ -441,6 +444,10 @@ class PumpGame implements GameInstance {
     const cam = pose.dock ? { ...s, x: d!.x + 0.4 } : s;
     stage.frame(cam, run.sim.waves, this.camera, dt, now, run.lesson.showLift ? 1 : 0);
     this.hud?.update(run, now, rest, this.cueAlpha(run), run.lesson.id === 'glide' ? [1.12, 1.45] : null);
+    // Eyes are on the water, so the change from glide to pump and back is also heard.
+    const mode = this.mode === 'play' ? this.hud?.mode ?? null : null;
+    if (mode && this.lastMode && mode !== this.lastMode && !run.outcome) sound.mode(mode === 'pump');
+    this.lastMode = mode;
   }
 
   /** How strongly the ring shows: always, growing fainter, faint, or not at all. */

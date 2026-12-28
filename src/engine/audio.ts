@@ -84,6 +84,12 @@ export class Sound {
   }
   cuePress(v = 1): void { this.tone(330, 250, 0.13, 0.32 * v); }
   cueLight(v = 1): void { this.tone(620, 780, 0.1, 0.2 * v); }
+  /** Two quick notes up: start pumping. Two soft notes down: rest. */
+  mode(pump: boolean): void {
+    const [a, b] = pump ? [494, 740] : [494, 330], v = pump ? 0.24 : 0.12;
+    this.tone(a, a, 0.09, v);
+    setTimeout(() => this.tone(b, b, 0.16, v), 95);
+  }
   good(): void { this.tone(880, 1180, 0.12, 0.12); }
   pass(): void { [523, 659, 784].forEach((f, i) => setTimeout(() => this.tone(f, f, 0.35, 0.2), i * 110)); }
   /** Falling in: a soft thump, then a burst of water that darkens as it settles. */

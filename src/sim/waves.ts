@@ -35,6 +35,8 @@ export class WaveField {
   readonly depth: number;
   /** How fast the waves run compared with normal. Change it and call `advance` every step. */
   pace = 1;
+  /** Height compared with normal. It can change during a run, slowly enough to look natural. */
+  size = 1;
   private ahead = 0;
   /** If any, waves exist only inside these. */
   readonly patches: Patch[];
@@ -51,6 +53,8 @@ export class WaveField {
   }
 
   advance(dt: number): void { this.ahead += (this.pace - 1) * dt; }
+  /** Jumps to another moment. Only unseen while the size is 0. */
+  skip(seconds: number): void { this.ahead += seconds; }
   /** The waves' own clock. */
   clock(t: number): number { return t + this.ahead; }
 
@@ -70,7 +74,7 @@ export class WaveField {
   height(x: number, z: number, t: number): number {
     let e = 0;
     t = this.clock(t);
-    for (const c of this.trains) e += c.a * Math.cos(c.k * (c.dx * x + c.dz * z) - c.w * t + c.phase);
+    for (const c of this.trains) e += c.a * this.size * Math.cos(c.k * (c.dx * x + c.dz * z) - c.w * t + c.phase);
     return e * this.rough(x)[0];
   }
 
@@ -79,7 +83,7 @@ export class WaveField {
     t = this.clock(t);
     for (const c of this.trains) {
       const p = c.k * (c.dx * x + c.dz * z) - c.w * t + c.phase;
-      const cos = Math.cos(p), sin = Math.sin(p);
+      const cos = Math.cos(p), sin = Math.sin(p), a = c.a * this.size;
       // Velocity decays with depth; clamp y so it does not grow above the mean level.
       const yy = Math.min(0, Math.max(-c.depth, y));
       const kd = Math.min(c.k * c.depth, 300);
@@ -88,13 +92,13 @@ export class WaveField {
       const den = 1 - Math.exp(-2 * kd);
       const ch = (Math.exp(ky) + Math.exp(-ky - 2 * kd)) / den;
       const sh = (Math.exp(ky) - Math.exp(-ky - 2 * kd)) / den;
-      s.eta += c.a * cos;
-      s.sx -= c.a * c.k * c.dx * sin;
-      s.sz -= c.a * c.k * c.dz * sin;
-      const uh = c.a * c.w * this.pace * ch * cos;
+      s.eta += a * cos;
+      s.sx -= a * c.k * c.dx * sin;
+      s.sz -= a * c.k * c.dz * sin;
+      const uh = a * c.w * this.pace * ch * cos;
       s.u += uh * c.dx;
       s.v += uh * c.dz;
-      s.w += c.a * c.w * this.pace * sh * sin;
+      s.w += a * c.w * this.pace * sh * sin;
     }
     if (this.patches.length) {
       const [e, d] = this.rough(x);

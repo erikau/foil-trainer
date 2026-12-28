@@ -95,6 +95,57 @@ describe('lessons', () => {
       expect(n).toBeGreaterThanOrEqual(6);
     });
   });
+  describe('connecting the bumps', () => {
+    const l = LESSONS.find((x) => x.id === 'connect')!;
+    const ride = (foil: string, seed: number, change: (run: LessonRun, c: Controls) => Controls) => {
+      const run = new LessonRun(l, foilById(foil), 75), bot = new Bot(seed, skillFor(foil));
+      while (!run.outcome && run.time < 150) run.step(change(run, { ...bot.act(run) }));
+      return run.outcome?.kind;
+    };
+    const straight = (run: LessonRun) => (Math.abs(run.sim.s.heading) > 0.05 ? -Math.sign(run.sim.s.heading) : 0);
+    it.each(l.foils)('on the %s, going straight never works, with or without pumping', (f) => {
+      for (const seed of [1, 2, 3]) {
+        expect(ride(f, seed, (r, c) => ({ ...c, lean: straight(r) })), 'straight').not.toBe('passed');
+        expect(ride(f, seed, (r, c) => ({ ...c, lean: straight(r), press: r.time % 0.8 < 0.4 })), 'straight, always pumping').not.toBe('passed');
+      }
+    });
+    it('has the next bump on either side, and takes pumping to reach', () => {
+      const run = new LessonRun(l, foilById('1600'), 75), bot = new Bot(1, skillFor('1600')), sides: number[] = [];
+      let was = 'ride', presses = 0, down = false;
+      while (!run.outcome && run.time < 150) {
+        const c = { ...bot.act(run) };
+        run.step(c);
+        if (c.press && !down) presses++;
+        down = c.press;
+        const b = run.view.bump;
+        if (b && b.state !== 'ride' && was === 'ride') sides.push(Math.sign(b.dz));
+        if (b) was = b.state;
+      }
+      expect(sides.filter((x) => x > 0).length).toBeGreaterThanOrEqual(2);
+      expect(sides.filter((x) => x < 0).length).toBeGreaterThanOrEqual(2);
+      expect(presses).toBeGreaterThanOrEqual(8);
+    });
+    it.each(l.foils)('on the %s, someone who follows the arrow and ring late and roughly gets there', (f) => {
+      let n = 0;
+      for (let seed = 1; seed <= 8; seed++) {
+        const r = rng(seed), run = new LessonRun(l, foilById(f), 75), seen: { at: number; heading: number; pump: boolean }[] = [];
+        let target = 0, pump = false, next = 0;
+        while (!run.outcome && run.time < 150) {
+          const { s } = run.sim;
+          if (run.time >= next) { next = run.time + 0.4; seen.push({ at: run.time + 0.5, heading: run.view.heading ?? 0, pump: run.rhythm.cue !== 'glide' || run.rhythm.armed }); }
+          while (seen.length && seen[0].at <= run.time) {
+            const v = seen.shift()!;
+            if (Math.abs(v.heading - target) > 0.2) target = v.heading + (r() - 0.5) * 0.24;
+            pump = v.pump;
+          }
+          const e = target - s.heading - s.roll * 0.5;
+          run.step({ press: pump && run.time % 0.85 < 0.42, foot: 0, lean: e > 0.15 ? 1 : e < -0.15 ? -1 : 0 });
+        }
+        if (run.outcome?.kind === 'passed') n++;
+      }
+      expect(n).toBeGreaterThanOrEqual(6);
+    });
+  });
   it('rough patches: following the path pays, staying high does not', () => {
     const l = LESSONS.find((x) => x.id === 'chop')!;
     const ride = (seed: number, high: boolean) => {

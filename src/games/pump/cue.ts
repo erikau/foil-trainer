@@ -16,6 +16,18 @@ export interface Word { text: string; tone: 'press' | 'light' | 'good' }
 export const REST: Ring = { phase: 'rest', k: 0, shown: false, open: true };
 const VERDICTS: Record<Verdict, string> = { good: 'Good', early: 'Too early', late: 'Too late', short: 'Too short', long: 'Too long', missed: 'Missed' };
 
+export type Mode = 'glide' | 'pump';
+/** How long there must be nothing to press before it counts as a glide, seconds. Hides gaps too short to rest in. */
+const SETTLE = 0.3;
+/** Whether to pump or rest, held steady so it never flickers. Pumping shows at once, since it can't wait. */
+export class PumpMode {
+  private until = -Infinity;
+  update(r: Rhythm, t: number): Mode {
+    if (r.next) this.until = t + SETTLE;
+    return t < this.until ? 'pump' : 'glide';
+  }
+}
+
 /** The beat at time `t` as a ring. */
 export function pumpRing(r: Rhythm, t: number): Ring {
   const on = r.beats.find((b) => b.start <= t && b.end > t);

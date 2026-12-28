@@ -14,7 +14,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<s
   return e;
 }
 
-export const ORANGE = '#ff7a3d', AQUA = '#9be7e4', GREEN = '#86e3a2', INK = '#0a2730';
+export const ORANGE = '#ff7a3d', AQUA = '#9be7e4', GREEN = '#86e3a2', INK = '#0a2730', GOLD = '#ffcf5a';
 /** Instructions for the controls in use. */
 export const tell = (text: string): string => (touch.on ? forFingers(text) : text);
 
