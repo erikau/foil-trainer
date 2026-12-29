@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SimState } from '../sim/sim.ts';
 import type { WaveField } from '../sim/waves.ts';
+import type { WindField } from '../sim/wind.ts';
 import { SeaLife } from './sealife.ts';
 import { Water } from './water.ts';
 
@@ -12,6 +13,8 @@ export class Stage {
   readonly camera = new THREE.PerspectiveCamera(42, 1, 0.05, 1200);
   readonly renderer: THREE.WebGLRenderer;
   readonly water: Water;
+  /** Wind whose gusts show on the water. Cleared with the props. */
+  wind: WindField | null = null;
   private readonly life = new SeaLife();
   /** Objects belonging to the current lesson. */
   readonly props = new THREE.Group();
@@ -19,6 +22,8 @@ export class Stage {
   inset = 0;
   /** Side view: metres to look ahead of the rider. */
   ahead = 0;
+  /** How far back the camera stands compared with normal. A wing overhead needs more room. */
+  room = 1;
   private away = 5.4;
   /** Pixels hidden by panels above and below, on small screens. The rider is fitted in between. */
   cover = { top: 0, bottom: 0 };
@@ -102,6 +107,7 @@ export class Stage {
   get reach(): number { return this.w / (2 * this.pixels) - 0.35; }
 
   clearProps(): void {
+    this.wind = null;
     for (const o of [...this.props.children]) {
       o.removeFromParent();
       o.traverse((m) => { if (m instanceof THREE.Mesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
@@ -127,7 +133,7 @@ export class Stage {
 
   frame(s: SimState, waves: WaveField, mode: CameraMode, dt: number, realTime: number, lift: number): void {
     const cut = mode === 'side';
-    this.water.update(waves, s.t, realTime, s.x, s.z, cut, lift);
+    this.water.update(waves, s.t, realTime, s.x, s.z, cut, lift, this.wind);
     this.far.position.set(s.x, 0, s.z);
     const base = Math.round(s.x / 10) * 10;
     this.markers.children.forEach((m, i) => {
@@ -142,9 +148,10 @@ export class Stage {
       // Look ahead only as far as keeps the rider on a narrow screen.
       const half = 5.4 * Math.tan((this.camera.fov * Math.PI) / 360) * this.camera.aspect;
       const a = Math.min(this.ahead, Math.max(0, half - 1.5));
-      this.away = 5.4 + a * 0.9;
-      target.set(s.x + 0.35 + a, 0.42, s.z);
-      eye.set(s.x + 0.15 + a, 0.62, s.z + this.away);
+      const high = (this.room - 1) * 1.1;
+      this.away = (5.4 + a * 0.9) * this.room;
+      target.set(s.x + 0.35 + a, 0.42 + high, s.z);
+      eye.set(s.x + 0.15 + a, 0.62 + high, s.z + this.away);
     } else if (mode === 'pair') {
       target.set(s.x, 0.4, s.z);
       eye.set(s.x, 2.4 + this.gap * 0.12, s.z + 8 + this.gap * 0.95);
@@ -152,8 +159,9 @@ export class Stage {
       const d = Math.atan2(Math.sin(s.heading - this.camHeading), Math.cos(s.heading - this.camHeading));
       this.camHeading = this.snap ? s.heading : this.camHeading + d * (1 - Math.exp(-dt * 2.2));
       const c = Math.cos(this.camHeading), n = Math.sin(this.camHeading);
-      target.set(s.x + c * 2.6, 0.05 + s.water.eta * 0.4, s.z + n * 2.6);
-      eye.set(s.x - c * 5.4 - n * 1.3, 2.75 + Math.max(0, waves.height(s.x - c * 5.4, s.z - n * 5.4, s.t)) * 0.6, s.z - n * 5.4 + c * 1.3);
+      const back = 5.4 * this.room;
+      target.set(s.x + c * 2.6, 0.05 + s.water.eta * 0.4 + (this.room - 1) * 1.4, s.z + n * 2.6);
+      eye.set(s.x - c * back - n * 1.3, 2.75 * this.room + Math.max(0, waves.height(s.x - c * back, s.z - n * back, s.t)) * 0.6, s.z - n * back + c * 1.3);
     }
     if (mode === 'chase') { this.camera.position.lerp(eye, this.snap ? 1 : 1 - Math.exp(-dt * 9)); this.look.lerp(target, this.snap ? 1 : 1 - Math.exp(-dt * 10)); }
     else { this.camera.position.set(eye.x, THREE.MathUtils.lerp(this.camera.position.y, eye.y, k), eye.z); this.look.set(target.x, THREE.MathUtils.lerp(this.look.y, target.y, k), target.z); }

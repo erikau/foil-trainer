@@ -1,9 +1,13 @@
 import type { Controls } from '../sim/sim.ts';
+import type { WingControls } from '../sim/wing.ts';
 
-const MAP: Record<string, 'press' | 'front' | 'back' | 'left' | 'right'> = {
+type Action = 'press' | 'front' | 'back' | 'left' | 'right' | 'in' | 'out' | 'lift';
+const MAP: Record<string, Action> = {
   // A and D sit left and right, like the back and front foot in the side view. Arrows lean.
   Space: 'press', KeyA: 'back', KeyD: 'front', ArrowDown: 'back', ArrowUp: 'front',
   ArrowLeft: 'left', ArrowRight: 'right',
+  // The wing: back hand in and out, and overhead.
+  KeyW: 'in', KeyS: 'out', KeyE: 'lift',
 };
 
 /** Keyboard state. Ignores key repeat and lets go of everything when focus is lost. */
@@ -48,14 +52,25 @@ export class Input {
 
   clear(): void { this.down.clear(); this.tapped.clear(); this.fingers.clear(); }
 
-  read(): Controls {
+  private held(): Set<Action> {
     const held = new Set([...this.down, ...this.tapped, ...this.fingers.values()].map((c) => MAP[c]));
     this.tapped.clear();
-    const on = (a: (typeof MAP)[string]) => held.has(a);
+    return held;
+  }
+
+  private board(on: Set<Action>): Controls {
     return {
-      press: on('press'),
-      foot: (on('front') ? 1 : 0) - (on('back') ? 1 : 0),
-      lean: (on('right') ? 1 : 0) - (on('left') ? 1 : 0),
+      press: on.has('press'),
+      foot: (on.has('front') ? 1 : 0) - (on.has('back') ? 1 : 0),
+      lean: (on.has('right') ? 1 : 0) - (on.has('left') ? 1 : 0),
     };
+  }
+
+  read(): Controls { return this.board(this.held()); }
+
+  /** Board and wing together. */
+  readWing(): Controls & WingControls {
+    const on = this.held();
+    return { ...this.board(on), sheet: (on.has('in') ? 1 : 0) - (on.has('out') ? 1 : 0), lift: on.has('lift') };
   }
 }

@@ -1,5 +1,6 @@
 import { CL_MAX, G, GEAR_MASS, RHO, chord, liftSlope, span, stallSpeed, type Foil } from './foils.ts';
 import { WaveField, type WaterSample } from './waves.ts';
+import { WindField } from './wind.ts';
 
 export const DT = 1 / 240;
 export const MAST = 0.8;
@@ -20,11 +21,15 @@ const HOLD_STALL = 0.35;
 
 /** Effort (in g) at which the legs start braking for the end of their travel. */
 const BRAKE = 0.5;
+/** How far a spring off the back foot lifts the nose, radians. */
+const POP = 0.55;
+/** Landings that end the ride: the nose pointing under the way down, too fast into the water (m/s), or a slap on the tail: nose angle times that speed. */
+const NOSE_IN = -0.15, HARD = 3.9, SLAP = 2.55;
 const MAST_CHORD = 0.12;
 const ALPHA_LIMIT = 0.92;
 
 export type FallCause =
-  | 'stalled' | 'breached' | 'touchdown' | 'too-fast' | 'held-too-long' | 'overlean' | 'late-front-foot';
+  | 'stalled' | 'breached' | 'touchdown' | 'too-fast' | 'held-too-long' | 'overlean' | 'late-front-foot' | 'nose-dive' | 'hard-landing';
 
 export interface Controls {
   /** Space: true while pressing down. */
@@ -40,7 +45,8 @@ export interface Assists {
   trim: number;
 }
 
-export interface Force { surge: number; heave: number }
+/** Newtons: forwards, upwards, and to the right. The rider leans against the sideways part by themselves. */
+export interface Force { surge: number; heave: number; side?: number }
 /** Extension point: anything that pulls on the rider, such as a wing. */
 export type ForceSource = (s: SimState, wind: { x: number; z: number }) => Force;
 
@@ -53,7 +59,7 @@ export interface SimOptions {
   strength?: number;
   /** Wing depth the automatic trim aims for, metres (negative = under water). */
   trimDepth?: number;
-  wind?: { x: number; z: number };
+  wind?: WindField | { x: number; z: number };
   forces?: ForceSource[];
   /** Never falls. For early lessons, where a tow rope keeps the rider going. */
   safe?: boolean;
@@ -61,6 +67,22 @@ export interface SimOptions {
   feetSetHeight?: boolean;
   /** Endless energy, for the early lessons. */
   freshLegs?: boolean;
+  /** A board big enough to carry the rider at rest. Touching down is then no fall, and it can take off again. */
+  floats?: boolean;
+  /** How low and high the feet can set the height, wing depth in metres. */
+  depthRange?: [number, number];
+  /** Pressing with the back foot springs the foil out of the water, and it can land again. */
+  jumps?: boolean;
+}
+
+/** How a jump came down. */
+export interface Landing {
+  /** Seconds in the air, and how high the wing got above the water. */
+  time: number; height: number;
+  /** Speed into the water, m/s. */
+  sink: number;
+  /** Nose angle compared with the way down, radians. 0 slips in cleanly. */
+  nose: number;
 }
 
 export interface SimState {
@@ -99,6 +121,12 @@ export interface SimState {
   thrust: number; drag: number;
   fallen: FallCause | null;
   recentPresses: number[];
+  /** Clear of the water in a jump. */
+  air: boolean;
+  airSince: number;
+  top: number;
+  jumps: number;
+  landing: Landing | null;
 }
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -111,8 +139,11 @@ export class FoilSim {
   readonly riderMass: number;
   readonly waves: WaveField;
   readonly assists: Assists;
-  readonly wind: { x: number; z: number };
+  readonly wind: WindField;
   readonly forces: ForceSource[];
+  readonly floats: boolean;
+  readonly jumps: boolean;
+  readonly depthRange: [number, number];
   strength: number;
   trimDepth: number;
   freshLegs: boolean;
@@ -127,6 +158,8 @@ export class FoilSim {
   readonly stall: number;
   private wAvg = 0;
   private rateAvg = 0;
+  /** The sideways pull the rider is leaning against, newtons. */
+  private felt = 0;
 
   constructor(o: SimOptions, start: StartState = {}) {
     this.foil = o.foil;
@@ -134,7 +167,10 @@ export class FoilSim {
     this.mass = o.riderMass + GEAR_MASS;
     this.waves = o.waves ?? new WaveField();
     this.assists = { trim: 1, ...o.assists };
-    this.wind = o.wind ?? { x: 0, z: 0 };
+    this.wind = o.wind instanceof WindField ? o.wind : WindField.steady(o.wind?.x ?? 0, o.wind?.z ?? 0);
+    this.floats = o.floats ?? false;
+    this.jumps = o.jumps ?? false;
+    this.depthRange = o.depthRange ?? [-0.6, -0.22];
     this.forces = o.forces ?? [];
     this.strength = o.strength ?? 0.85;
     this.trimDepth = o.trimDepth ?? -0.3;
@@ -157,7 +193,7 @@ export class FoilSim {
       leg: 0, legRate: 0, drive: 0, load: 1, trimPitch: 0, foot: 0,
       pressed: false, tPress: -9, tRelease: -9, stamina: 1, legWork: 0, distance: 0, depth, water,
       alpha: 0, stall: 0, over: 0, wet: false, wetTime: 0, airTime: 0, slowTime: 0, touchdowns: 0,
-      thrust: 0, drag: 0, fallen: null, recentPresses: [],
+      thrust: 0, drag: 0, fallen: null, recentPresses: [], air: false, airSince: 0, top: 0, jumps: 0, landing: null,
     };
     this.s.trimPitch = this.requiredAlpha(speed) + (this.s.vy - water.w) / Math.max(1, speed);
     if (start.pitch === undefined) this.s.pitch = this.s.trimPitch;
@@ -185,6 +221,7 @@ export class FoilSim {
         if (s.recentPresses.length > 8) s.recentPresses.shift();
       } else s.tRelease = s.t;
     }
+    if (s.air) { this.fly(c); return; }
     const light = !s.pressed && s.t - s.tRelease < LIGHT_TIME;
     const driveTarget = s.pressed ? 1 : light ? -1 : 0;
     // Muscles take time to change force, so mashing averages out to nothing.
@@ -228,7 +265,7 @@ export class FoilSim {
 
     // --- Trim ---------------------------------------------------------------
     s.foot += (clamp(c.foot, -1, 1) - s.foot) * (dt / 0.09);
-    if (this.feetSetHeight) this.trimDepth = clamp(this.trimDepth - s.foot * 0.3 * dt, -0.6, -0.22);
+    if (this.feetSetHeight) this.trimDepth = clamp(this.trimDepth - s.foot * 0.3 * dt, ...this.depthRange);
     const surfaceRate = w.w + (s.speed * ch * w.sx + s.speed * sh * w.sz);
     // Long swell is partly followed and partly soaked up by the mast. Short chop is flown through.
     this.rateAvg += (surfaceRate - this.rateAvg) * (dt / 0.1);
@@ -244,6 +281,10 @@ export class FoilSim {
     s.trimPitch = this.requiredAlpha(flow) + (climb - this.wAvg) / Math.max(2, flow) + feather - s.foot * (this.feetSetHeight ? 0.03 : 0.075);
     // A rider feels the wing go soft and stops lifting the nose past the stall.
     s.trimPitch = Math.min(s.trimPitch, gamma + (1.2 * CL_MAX) / this.a);
+    // Lying on the water the board stays flat until there is speed enough to fly.
+    if (this.floats && s.wet) s.trimPitch *= clamp((flow / this.stall - 0.9) / 0.2, 0.15, 1);
+    // Springing off the back foot: the nose goes up as the legs push.
+    if (this.jumps && s.pressed && s.foot < 0) s.trimPitch = Math.min(s.trimPitch - s.foot * POP, gamma + (1.1 * CL_MAX) / this.a);
     // Bigger wings damp pitch and roll more, so small ones feel twitchy.
     const size = Math.sqrt(this.foil.area / 0.16);
     const wn = 24 / Math.sqrt(size);
@@ -285,12 +326,16 @@ export class FoilSim {
     const thrust = -L * Math.sin(gamma);
     const lift = L * Math.cos(gamma) - wingD * Math.sin(gamma);
     let surge = thrust - wingD * Math.cos(gamma) - mastD - boardD;
-    let extraHeave = 0;
+    let extraHeave = 0, sideways = 0;
+    const air = this.wind.at(s.x, s.z, s.t);
     for (const src of this.forces) {
-      const e = src(s, this.wind);
+      const e = src(s, air);
       surge += e.surge;
       extraHeave += e.heave;
+      sideways += e.side ?? 0;
     }
+    // Mast and wing hold the board against a sideways pull, and that costs drag, most of all when slow.
+    if (sideways) surge -= Math.min(Math.abs(sideways) * 0.5, sideways ** 2 / (qf * 0.6));
     s.thrust = thrust;
     s.drag = wingD + mastD + boardD;
 
@@ -307,11 +352,17 @@ export class FoilSim {
     if (s.leg > LEG_MAX) { s.leg = LEG_MAX; s.legRate = Math.min(0, s.legRate); }
     if (s.leg < LEG_MIN) { s.leg = LEG_MIN; s.legRate = Math.max(0, s.legRate); }
 
-    const target = clamp(c.lean, -1, 1) * 0.42;
+    // The rider leans out against a sideways pull without being told, a moment late.
+    this.felt += (sideways - this.felt) * (dt / 0.15);
+    const against = this.felt ? clamp(Math.atan(-this.felt / (this.mass * G)), -0.42, 0.42) : 0;
+    // On the water the board stays flat and turns with the pull of the wing and the feet.
+    const afloat = this.floats && dunk > 0;
+    const target = afloat ? clamp(c.lean, -1, 1) * 0.12 : clamp(clamp(c.lean, -1, 1) * 0.42 + against, -0.6, 0.6);
     const rn = 5.2, rz = 0.9 * size;
     s.rollRate += (rn * rn * (target - s.roll) - 2 * rz * rn * s.rollRate) * dt;
     s.roll += s.rollRate * dt;
-    s.heading += ((G * Math.tan(s.roll)) / Math.max(2.5, s.speed)) * 0.75 * dt;
+    if (afloat) s.heading += (s.roll / 0.12) * (0.25 + 0.45 * Math.min(1, s.speed / 2)) * dt;
+    else s.heading += ((G * Math.tan(s.roll) + sideways / this.mass) / Math.max(2.5, s.speed)) * 0.75 * dt;
     s.x += s.speed * Math.cos(s.heading) * dt;
     s.z += s.speed * Math.sin(s.heading) * dt;
     s.distance += s.speed * dt;
@@ -323,7 +374,61 @@ export class FoilSim {
     const perKg = this.riderMass / 75;
     if (!this.freshLegs) s.stamina = clamp(s.stamina - ((power - 150 * perKg) * dt) / (17000 * perKg), 0, 1);
 
-    this.checkFall(dunk > 0, dt);
+    if (this.jumps && s.depth > -0.03 && s.vy > 0.7) this.leave();
+    else this.checkFall(dunk > 0, dt);
+  }
+
+  /** The foil comes out of the water. From here rider and board move as one. */
+  private leave(): void {
+    const s = this.s;
+    s.vy += (s.legRate * this.riderMass) / this.mass;
+    s.legRate = 0;
+    s.pitchRate *= 0.4;
+    s.air = true;
+    s.airSince = s.t;
+    s.top = 0;
+    s.jumps++;
+    s.stall = s.airTime = 0;
+  }
+
+  /** One step in the air: a thrown body, held up and pulled along by whatever the hands hold. */
+  private fly(c: Controls): void {
+    const s = this.s, dt = DT;
+    s.drive += (0 - s.drive) * (dt / 0.075);
+    s.over = 0;
+    s.foot += (clamp(c.foot, -1, 1) - s.foot) * (dt / 0.09);
+    let surge = -0.5 * 1.22 * 0.15 * s.speed * s.speed, heave = 0;
+    const air = this.wind.at(s.x, s.z, s.t);
+    for (const src of this.forces) { const e = src(s, air); surge += e.surge; heave += e.heave; }
+    s.speed = Math.max(0.2, s.speed + (surge / this.mass) * dt);
+    s.vy += (heave / this.mass - G) * dt;
+    s.y += s.vy * dt;
+    // The nose settles slowly by itself. The front foot tips it down faster, the back foot has less to push against.
+    s.pitchRate += (-0.3 - s.foot * (s.foot > 0 ? 1.6 : 0.8) - s.pitchRate) * (dt / 0.12);
+    s.pitch = clamp(s.pitch + s.pitchRate * dt, -0.9, 0.9);
+    s.rollRate += (-20 * s.roll - 7 * s.rollRate) * dt;
+    s.roll += s.rollRate * dt;
+    // Knees up, then legs out to meet the water.
+    s.leg += ((s.vy > -0.6 ? -0.2 : 0.08) - s.leg) * (dt / 0.16);
+    s.load = 0;
+    s.x += s.speed * Math.cos(s.heading) * dt;
+    s.z += s.speed * Math.sin(s.heading) * dt;
+    s.distance += s.speed * dt;
+    const w = this.waves.sample(s.x, s.y, s.z, s.t);
+    s.water = w;
+    s.depth = s.y - w.eta;
+    s.top = Math.max(s.top, s.depth);
+    s.wet = false;
+    if (s.depth > 0 || s.vy > w.w) return;
+    // Back in the water.
+    s.air = false;
+    const sink = w.w - s.vy, nose = s.pitch + Math.atan2(sink, Math.max(1, s.speed));
+    s.landing = { time: s.t - s.airSince, height: s.top, sink, nose };
+    s.legRate = 0;
+    this.trimDepth = Math.min(this.trimDepth, -0.4);
+    if (this.safe) return;
+    if (nose < NOSE_IN) s.fallen = 'nose-dive';
+    else if (nose * sink > SLAP || sink > HARD) s.fallen = 'hard-landing';
   }
 
   private checkFall(wet: boolean, dt: number): void {
@@ -333,8 +438,9 @@ export class FoilSim {
     if (this.safe) return;
     s.wetTime = wet ? s.wetTime + dt : Math.max(0, s.wetTime - dt * 2);
     // This close to the surface the wing sucks in air and lets go.
-    s.airTime = s.depth > -0.055 ? s.airTime + dt : 0;
+    s.airTime = s.depth > -0.055 && !(this.jumps && s.vy > 0) ? s.airTime + dt : 0;
     if (s.airTime > 0.14) s.fallen = Math.abs(s.roll) > 0.3 ? 'overlean' : 'breached';
+    if (this.floats) { s.wetTime = s.slowTime = 0; return; }
     // Below flying speed with the board at the water there is no way back.
     const wallowing = s.speed < this.stall * 0.86 && s.depth < -MAST * 0.72;
     s.slowTime = wallowing ? s.slowTime + dt : Math.max(0, s.slowTime - dt * 0.5);

@@ -4,7 +4,12 @@
 
 [![The home page: a rider pumps a foil past a whale, beside the list of lessons](docs/home.gif)](https://foil-trainer.pages.dev)
 
-A Three.js game that teaches the timing of pump foiling, from a first glide to a 2 km downwind run.
+A Three.js game that teaches foiling, in two courses:
+
+- **Pump foiling**: the timing of the pump, from a first glide to a 2 km downwind run.
+- **Wing foiling**: holding the wing, standing up, flying, gusts, upwind and downwind, tacks, jibes and jumps. Link straight to it with `#wing`.
+
+Switch between them at the top of the menu. Each keeps its own lessons and stars. Your weight and sound setting are shared.
 
     npm install
     npm run dev      # then open the address it prints
@@ -15,7 +20,7 @@ A Three.js game that teaches the timing of pump foiling, from a first glide to a
 
 `npm run share` prints a Network address, such as `http://192.168.0.10:8080/`. Open it on any computer on the same router. Stop sharing with Ctrl+C. Progress is saved in each player's own browser. Run it again to publish changes.
 
-## When to press
+## When to press (pump course)
 
 An orange ring closes in on the press button. Hold when it lands. A line then runs round the button: let go when it's all the way round. The word above the button says the same, then how that pump went.
 
@@ -26,9 +31,11 @@ An orange ring closes in on the press button. Hold when it lands. A line then ru
 | Space | Hold to press down, release to go light |
 | A / D | Back foot / front foot (↓ / ↑ also work) |
 | ← / → | Lean to turn |
+| W / S | Wing course: pull the back hand in / let it out |
+| E | Wing course: hold the wing overhead |
 | R, C, M, Esc | Restart, camera, sound, pause |
 
-On a phone or tablet: hold Press, or anywhere on the water, and use the on-screen buttons for feet and leaning.
+On a phone or tablet: hold Press, or anywhere on the water, and use the on-screen buttons for feet and leaning. The wing course has a button for each control the lesson uses.
 
 ## How it fits together
 
@@ -36,17 +43,24 @@ On a phone or tablet: hold Press, or anywhere on the water, and use the on-scree
 - `src/sim/foils.ts`: foil sizes. Add a line to add a foil.
 - `src/engine/`: drawing, input, sound and saving, shared by all games.
 - `src/games/pump/`: lessons, coach, HUD, foil lab and free ride. Lessons are data in `lessons.ts`.
-- `src/games/registry.ts`: the list of games.
+- `src/sim/wind.ts`, `src/sim/wing.ts`: wind with travelling gusts, and the hand-held wing.
+- `src/games/wing/`: the wing course, built the same way as the pump course.
+- `src/games/registry.ts`: the list of courses. `shell.ts` and `profile.ts` hold what they share.
 - `scripts/bots.sh`: plays every lesson on every foil and prints pass rates. Useful after changing the physics.
+- `scripts/wing-bots.ts`: the same for the wing course. `scripts/polar.ts` prints how fast a wing pulls each foil on every course.
 
-## Adding a wing foil game
+The research and the reasoning behind the wing course are in [docs/wing-foiling.md](docs/wing-foiling.md).
 
-1. Write a module that implements `GameModule` in `src/games/registry.ts` and add it to `GAMES`. A chooser appears once there are two games.
-2. Pass `wind` and a `ForceSource` for the wing to `FoilSim`. It returns the forward pull and the lift the wing adds each step.
+## Adding a course
+
+1. Write a module that implements `GameModule` in `src/games/registry.ts` and add it to `GAMES`. It appears in the switch at the top of the menu.
+2. For anything that pulls on the rider, pass a `ForceSource` to `FoilSim`. It returns the forward pull, the lift and the sideways pull each step. `src/sim/wing.ts` is an example.
 
 ## What it is and isn't
 
-The physics is tuned to published figures for speed, cadence and pump force, but it is a model. It trains timing, rhythm, height awareness and wave reading. It doesn't train balance or leg strength.
+The physics is tuned to published figures for speed, cadence and pump force, but it is a model. It trains timing, rhythm, height awareness and wave reading, and in the wing course the order of the moves and how the wing reacts to the wind. It doesn't train balance or strength.
+
+It doesn't replace a lesson on the water either. Wing foiling needs a helmet, an impact vest, leashes, and someone who knows the spot.
 
 ## License and contact
 

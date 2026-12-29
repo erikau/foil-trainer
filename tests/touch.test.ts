@@ -12,13 +12,15 @@ const finger = (e: EventTarget, type: string, id: number) => e.dispatchEvent(Obj
 
 describe('fingers', () => {
   let input: Input, water: Key, press: Key, front: Key, left: Key;
+  let holdTo: (k: Key, code: string) => void;
   beforeEach(async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
     vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false, documentElement: new Key() }));
     const { holdKey } = await import('../src/engine/touch.ts');
     input = new (await import('../src/engine/input.ts')).Input();
-    const make = (code: string) => { const k = new Key(); holdKey(k as unknown as HTMLElement, code, input); return k; };
+    holdTo = (k, code) => { holdKey(k as unknown as HTMLElement, code, input); };
+    const make = (code: string) => { const k = new Key(); holdTo(k, code); return k; };
     [water, press, front, left] = ['Space', 'Space', 'KeyD', 'ArrowLeft'].map(make);
   });
 
@@ -44,6 +46,13 @@ describe('fingers', () => {
     expect(input.read().press).toBe(true);
     finger(water, 'pointercancel', 2);
     expect(input.read().press).toBe(false);
+  });
+  it('works the wing and the board at the same time', () => {
+    const [up, sheet] = ['KeyE', 'KeyW'].map((code) => { const k = new Key(); holdTo(k, code); return k; });
+    finger(up, 'pointerdown', 1); finger(sheet, 'pointerdown', 2); finger(left, 'pointerdown', 3);
+    expect(input.readWing()).toEqual({ press: false, foot: 0, lean: -1, sheet: 1, lift: true });
+    finger(up, 'pointerup', 1); finger(sheet, 'pointerup', 2);
+    expect(input.readWing()).toEqual({ press: false, foot: 0, lean: -1, sheet: 0, lift: false });
   });
   it('counts a tap shorter than a frame once', () => {
     finger(press, 'pointerdown', 1); finger(press, 'pointerup', 1);

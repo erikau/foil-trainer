@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { PATCH_EDGE, type WaveField } from '../sim/waves.ts';
+import { GUST, GUST_WAVES, type WindField } from '../sim/wind.ts';
 
 const MAX = 5, PATCHES = 4;
+/** Metres between the arrows on a gust. */
+const ARROWS = 11;
 /** Bottom of the cutaway: below the lower edge of a tall phone screen. */
 const DEEP = -40;
 /** Colour of the water in the cutaway at a height. Shared with what swims in it. */
@@ -65,6 +68,7 @@ export class Water {
       uB: { value: Array.from({ length: MAX }, () => new THREE.Vector3()) },
       uPN: { value: 0 }, uP: { value: Array.from({ length: PATCHES }, () => new THREE.Vector3()) },
       uC: { value: new THREE.Vector2() }, uCut: { value: 0 }, uLift: { value: 0 },
+      uGust: { value: new THREE.Vector4() }, uGusty: { value: 0 }, uDrift: { value: 0 },
       uSun: { value: sun }, uHorizon: { value: horizon },
     };
     const mat = new THREE.ShaderMaterial({
@@ -78,7 +82,15 @@ export class Water {
         }`,
       fragmentShader: /* glsl */ `
         uniform vec2 uC; uniform float uCut, uTime, uLift; uniform vec3 uSun, uHorizon;
+        uniform vec4 uGust; uniform float uGusty, uDrift; // towards the wind x and z, its speed, the gusts' clock
         varying vec3 vP; varying vec4 vS; varying float vR;
+        float gust(vec2 w) { // w: metres towards the wind, and across it
+          float a = uGust.w + w.x / uGust.z;
+          return ${GUST_WAVES.map(([s, a, b, p]) => `${s.toFixed(3)} * sin(${a.toFixed(3)} * a + ${b.toFixed(3)} * w.y + ${p.toFixed(3)})`).join(' + ').replaceAll('+ -', '- ')};
+        }
+        float grain(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          vec4 h = fract(sin(vec4(dot(i, vec2(12.99, 78.23)), dot(i + vec2(1.0, 0.0), vec2(12.99, 78.23)), dot(i + vec2(0.0, 1.0), vec2(12.99, 78.23)), dot(i + 1.0, vec2(12.99, 78.23)))) * 43758.5);
+          return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
         vec2 ripple(vec2 p, float t) {
           vec2 d = vec2(0.0); float f = 1.7, a = 0.05; vec2 k = vec2(0.8, 0.6);
           for (int i = 0; i < 5; i++) {
@@ -91,7 +103,9 @@ export class Water {
           if (uCut > 0.5 && vP.z > uC.y + 0.001) discard;
           vec3 V = cameraPosition - vP; float dist = length(V); V /= dist;
           float near = exp(-dist * 0.03);
-          vec2 r = ripple(vP.xz, uTime) * (0.25 + 0.75 * near) * (1.0 + 1.3 * vR);
+          vec2 wind = vec2(dot(vP.xz, uGust.xy), dot(vP.xz, vec2(-uGust.y, uGust.x)));
+          float g = uGusty > 0.0 ? gust(wind) : 0.0, puff = uGusty * smoothstep(${(GUST - 0.08).toFixed(3)}, ${(GUST + 0.12).toFixed(3)}, g);
+          vec2 r = ripple(vP.xz, uTime) * (0.25 + 0.75 * near) * (1.0 + 1.3 * vR + 0.9 * puff);
           vec3 N = normalize(vec3(-vS.y - r.x, 1.0, -vS.z - r.y));
           if (dot(N, V) < 0.0) N = reflect(N, V);
           float fres = 0.03 + 0.97 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
@@ -107,6 +121,16 @@ export class Water {
           // Rough patches look darker, with broken white crests, so they show from a distance.
           c = mix(c, body * 0.75, vR * 0.4);
           c = mix(c, vec3(0.95, 0.98, 0.99), vR * smoothstep(0.05, 0.16, vS.x + r.x * 0.5) * 0.6);
+          if (puff > 0.0) {
+            // A gust is a dark, ruffled patch, with streaks and arrows that run with the wind.
+            c = mix(c, vec3(0.008, 0.085, 0.15), puff * 0.62);
+            vec2 run = vec2(wind.x + uDrift, wind.y);
+            float streak = smoothstep(0.62, 0.9, grain(vec2(run.x * 0.2, run.y * 4.5))) * exp(-dist * 0.03);
+            vec2 q = vec2(run.x / ${ARROWS.toFixed(1)}, run.y / ${ARROWS.toFixed(1)}); q.x += 0.5 * mod(floor(q.y), 2.0); q = (fract(q) - 0.5) * ${ARROWS.toFixed(1)};
+            float tip = q.x + 1.3 - abs(q.y) * 1.15, soft = 0.04 + dist * 0.006;
+            float arrow = smoothstep(-soft, soft, tip) * smoothstep(-soft, soft, 0.85 - tip) * smoothstep(-soft, soft, 1.9 - abs(q.y));
+            c = mix(c, vec3(0.90, 0.98, 1.0), puff * max(streak * 0.38, arrow * 0.8) * exp(-dist * 0.012));
+          }
           c = mix(c, uHorizon, 1.0 - exp(-dist * 0.0048));
           gl_FragColor = vec4(c, uCut > 0.5 ? 1.0 : mix(0.84, 1.0, smoothstep(4.0, 26.0, dist)));
           #include <colorspace_fragment>
@@ -159,8 +183,14 @@ export class Water {
   }
 
   /** `cut` opens the water at the rider so the foil can be seen from the side. */
-  update(w: WaveField, t: number, realTime: number, x: number, z: number, cut: boolean, lift: number): void {
+  update(w: WaveField, t: number, realTime: number, x: number, z: number, cut: boolean, lift: number, wind: WindField | null): void {
     const u = this.surface.material.uniforms;
+    u.uGusty.value = wind?.gusts ? 1 : 0;
+    if (wind) {
+      (u.uGust.value as THREE.Vector4).set(Math.cos(wind.from), Math.sin(wind.from), wind.drift, wind.clock(t));
+      // A whole number of arrows, so they never jump and the numbers stay small.
+      u.uDrift.value = (wind.clock(t) * wind.drift) % (ARROWS * 100);
+    }
     u.uN.value = Math.min(MAX, w.trains.length);
     w.trains.slice(0, MAX).forEach((c, i) => {
       (u.uA.value as THREE.Vector4[])[i].set(c.a * w.size, c.k, c.w, c.phase);

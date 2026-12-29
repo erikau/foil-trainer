@@ -222,6 +222,56 @@ button { touch-action: manipulation; }
   .touch .deck { bottom: 10px; width: calc(100% - 350px); gap: 6px; }
   .touch .with-chart .lane { height: 84px; }
 }
+/* The switch between courses, under the name. */
+.courses { display: inline-flex; margin-top: 12px; padding: 3px; border-radius: 12px; background: rgb(10 39 48 / .14); }
+.courses button { min-height: 36px; padding: 4px 14px; border: 0; border-radius: 9px; color: var(--ink); font-size: 15px; white-space: nowrap; }
+.courses button:hover:not([aria-pressed=true]) { background: rgb(10 39 48 / .1); }
+.courses button[aria-pressed=true] { background: var(--ink); color: var(--text); }
+.menu nav.two { grid-template-columns: repeat(2, 1fr); }
+
+/* Wing course: the wind dial on one side, the controls on the other. */
+.wind-row { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.wind { position: relative; display: grid; justify-items: center; padding: 8px 12px 10px; }
+.wind-dial { display: block; width: 190px; height: 190px; }
+.wind-text { font-size: 14px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.wind-text { padding: 1px 8px; border-radius: 8px; white-space: nowrap; }
+.wind-text.gust { color: #ffffff; font-weight: 700; }
+.wind-text.now { color: var(--ink); background: #cfe6ff; }
+.wind-word { min-width: 9ch; text-align: center; font-size: 20px; font-weight: 700; line-height: 1.3; color: var(--orange); }
+.wind-word[data-tone=good] { color: #86e3a2; }
+.wind-word[data-tone=calm] { color: var(--aqua); }
+.wing-pads { display: flex; gap: 14px; align-items: flex-end; }
+/* With a keyboard the middle stays free: the rider and the foil are there. */
+html:not(.touch) .wing-hud .deck { width: min(1180px, calc(100% - 32px)); gap: 8px; }
+html:not(.touch) .wing-hud .wind-row { width: 100%; justify-content: space-between; align-items: flex-end; position: absolute; bottom: 0; }
+html:not(.touch) .wing-hud .wing-pads { flex-direction: column; align-items: flex-end; gap: 8px; }
+html:not(.touch) .wing-hud .side-pads { align-items: flex-end; }
+html:not(.touch) .wing-hud .coach { max-width: calc(100% - 640px); }
+@media (max-width: 900px) {
+  html:not(.touch) .wing-hud .coach { max-width: none; margin-bottom: 214px; }
+}
+html:not(.touch) .wing-hud .pad { grid-template-columns: auto auto; gap: 8px; min-height: 42px; padding: 4px 12px; border-width: 1.5px; border-radius: 10px; font-size: 15px; pointer-events: none; }
+html:not(.touch) .wing-hud .pad b { min-width: 1.4em; padding: 0 6px; text-align: center; border-radius: 6px; background: rgb(155 231 228 / .18); }
+.wing-hud .pair { justify-content: flex-end; }
+.touch .wing-pads { position: absolute; inset: auto 14px 14px; justify-content: space-between; pointer-events: none; }
+.touch .wing-hud .pad { text-align: center; line-height: 1.1; font-size: 15px; }
+.touch .wind { position: absolute; padding: 4px 6px 6px; }
+.touch .wind-dial { width: 104px; height: 104px; }
+.touch .wind-text { font-size: 12px; }
+.touch .wind-word { min-width: 0; width: 104px; font-size: 16px; }
+.hud:has(+ .overlay) .wing-pads { visibility: hidden; }
+@media (max-height: 640px) { .wind-dial { width: 140px; height: 140px; } }
+@media (orientation: portrait) {
+  .touch .wing-hud .deck { bottom: 240px; }
+  .touch .wing-hud .goal { width: calc(100% - 200px); }
+  .touch .wind { top: 164px; right: 10px; }
+}
+@media (orientation: landscape) {
+  .touch .wing-hud .deck { width: calc(100% - 372px); }
+  .touch .wind { top: 10px; left: 230px; }
+}
+/* Room for three rows of buttons under the instruments. */
+@media (orientation: landscape) and (max-height: 400px) { .touch .wing-hud .pad { height: 54px; } }
 @media (max-width: 360px) {
   .touch .goal { width: calc(100% - 192px); padding: 8px 10px; }
   .touch .gauges { gap: 0; padding: 8px 6px; }
@@ -238,6 +288,7 @@ button { touch-action: manipulation; }
   .brand h1 { font-size: clamp(22px, 7.2vw, 32px); white-space: nowrap; }
   .brand p { margin-top: 4px; font-size: 15px; line-height: 1.3; }
   .brand p span { display: none; }
+  .courses { margin-top: 8px; }
   .menu nav { margin-top: 0; }
   .row { grid-template-columns: 1fr; gap: 4px; }
   .lab { width: calc(100% - 20px); top: 76px; padding: 10px; }
@@ -259,6 +310,8 @@ button { touch-action: manipulation; }
   .touch .dial { --b: 104px; }
   .touch .deck { bottom: 204px; }
   .touch .lane-only .deck { bottom: 164px; }
+  .touch .wing-hud .deck { bottom: 202px; }
+  .touch .wind { top: 140px; }
   .touch .lane { height: 48px; }
   .touch .with-chart .lane { height: 68px; }
   .touch .track { height: 60px; }

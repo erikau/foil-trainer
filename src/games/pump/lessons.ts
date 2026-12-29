@@ -4,7 +4,8 @@ import { WaveField, phaseSpeed, type Patch, type WaveSpec } from '../../sim/wave
 import { drift, readBumps, type Bump } from './bumps.ts';
 import { LIGHT_TIME, LINKED, PRESS_TIME, type Rhythm, type Verdict } from './rhythm.ts';
 
-export type LessonFall = FallCause | 'missed-timing' | 'lost-wave';
+/** Nothing in this course jumps. */
+export type LessonFall = Exclude<FallCause, 'nose-dive' | 'hard-landing'> | 'missed-timing' | 'lost-wave';
 
 export interface Course { gates: { x: number; z: number; r: number }[]; dock?: boolean }
 

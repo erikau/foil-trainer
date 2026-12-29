@@ -8,6 +8,7 @@ export class Sound {
   private wind!: BiquadFilterNode;
   private windGain!: GainNode;
   private waterGain!: GainNode;
+  private flapGain!: GainNode;
 
   unlock(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
@@ -31,6 +32,17 @@ export class Sound {
     source.connect(this.wind).connect(this.windGain);
     this.waterGain = gain();
     source.connect(this.filter('bandpass', 600, 0.6)).connect(this.waterGain);
+
+    // Loose cloth: a low rattle that beats about a dozen times a second.
+    this.flapGain = gain();
+    const beat = c.createGain(), lfo = c.createOscillator(), depth = c.createGain();
+    beat.gain.value = 0.5;
+    depth.gain.value = 0.5;
+    lfo.type = 'triangle';
+    lfo.frequency.value = 12;
+    lfo.connect(depth).connect(beat.gain);
+    lfo.start();
+    source.connect(this.filter('bandpass', 260, 0.9)).connect(beat).connect(this.flapGain);
 
     // The tow boat, far ahead: two low notes that drift slowly against each other, with the edge taken off.
     this.boatGain = gain();
@@ -68,6 +80,11 @@ export class Sound {
     this.windGain.gain.setTargetAtTime(on ? Math.min(0.28, speed * 0.04) * gust : 0, t, 0.2);
     this.waterGain.gain.setTargetAtTime(on && wet ? 0.2 : 0, t, 0.08);
     this.boatGain.gain.setTargetAtTime(on && towed ? 0.03 : 0, t, on ? 0.5 : 0.15);
+  }
+
+  /** A wing that flutters, 0 to 1. */
+  flap(amount: number): void {
+    if (this.ctx) this.flapGain.gain.setTargetAtTime(Math.min(0.5, amount * 0.5), this.ctx.currentTime, 0.08);
   }
 
   private tone(f: number, to: number, len: number, vol: number, type: OscillatorType = 'sine'): void {

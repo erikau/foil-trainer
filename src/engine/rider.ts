@@ -34,6 +34,10 @@ export interface Pose {
   /** Set while on the dock: position along it and how far through the jump. */
   dock?: { x: number; stride: number; jump: number };
   fall: number;
+  /** Holding a wing. `turn` is which way the rider faces: 0 to the right, π to the left. `kneel` goes from 0 to 1. */
+  wing?: { turn: number; kneel: number; hold(chest: THREE.Vector3): [THREE.Vector3, THREE.Vector3] };
+  /** Standing on land: no board under the feet. */
+  land?: boolean;
 }
 
 /** Rider, board and foil, posed from the simulation every frame. */
@@ -47,7 +51,8 @@ export class RiderView {
   /** Where the front hand is, for the tow rope. */
   readonly hand = V();
 
-  constructor(foil: Foil, vest = 0xff6a2b) {
+  /** `big`: a board with enough volume to float the rider. */
+  constructor(foil: Foil, vest = 0xff6a2b, big = false) {
     const std = (color: number, roughness = 0.6, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness, side: THREE.DoubleSide });
     const carbon = std(0x1b242b, 0.35, 0.3), wing = std(0xf4f7f5, 0.35), suit = std(0x17333f, 0.8), skin = std(0xc98f6b, 0.7);
     this.craft.rotation.order = 'YZX';
@@ -62,7 +67,9 @@ export class RiderView {
     shape.lineTo(0.6, -0.03);
     shape.bezierCurveTo(0.25, -0.26, -0.3, -0.25, -0.62, -0.17);
     const boardGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: true, bevelSize: 0.018, bevelThickness: 0.015, bevelSegments: 3, curveSegments: 14 });
-    boardGeo.rotateX(-Math.PI / 2).translate(-0.05, MAST, 0);
+    boardGeo.rotateX(-Math.PI / 2);
+    if (big) boardGeo.scale(1.4, 1.5, 1.4);
+    boardGeo.translate(-0.05, MAST, 0);
     const board = new THREE.Mesh(boardGeo, std(0xf2c33c, 0.5));
     this.craft.add(front, fuse, stab, mast, board);
     this.group.add(this.craft);
@@ -108,7 +115,10 @@ export class RiderView {
 
   update(s: SimState, dt: number, pose: Pose): void {
     const fwd = V(Math.cos(s.heading), 0, Math.sin(s.heading));
-    const side = V(-Math.sin(s.heading), 0, Math.cos(s.heading));
+    /** To the right of the board, and the way the rider faces. The same, unless a wing turns the rider round. */
+    const across = V(-Math.sin(s.heading), 0, Math.cos(s.heading));
+    const w = pose.wing, side = w ? across.clone().multiplyScalar(Math.cos(w.turn)).addScaledVector(fwd, Math.sin(w.turn)) : across;
+    this.craft.visible = !pose.land;
     const wx = pose.dock ? pose.dock.x : s.x, wy = pose.dock ? -0.24 : s.y;
     this.craft.position.set(wx, wy - (pose.fall > 0 ? Math.min(0.5, pose.fall * 0.7) : 0), s.z);
     const tilt = pose.fall > 0 ? Math.min(1.35, pose.fall * 2) : 0;
@@ -118,8 +128,9 @@ export class RiderView {
 
     const deck = MAST + 0.085;
     let footF = at(0.24, deck, 0.02), footB = at(-0.24, deck, 0.02);
-    const up = UP.clone().addScaledVector(side, Math.tan(s.roll) * 0.8).normalize();
-    let hip = footF.clone().add(footB).multiplyScalar(0.5).addScaledVector(up, Math.min(0.88, 0.71 + s.leg * 0.82));
+    const up = UP.clone().addScaledVector(across, Math.tan(s.roll) * 0.8).normalize();
+    const kneel = w?.kneel ?? 0;
+    let hip = footF.clone().add(footB).multiplyScalar(0.5).addScaledVector(up, Math.min(0.88, 0.71 + s.leg * 0.82) - 0.3 * kneel).addScaledVector(fwd, -0.12 * kneel);
     // Pressing brings the chest down over the front foot, going light opens it up.
     const lean = 0.2 - s.leg * 0.5;
     // Weight moves over the foot that is pushing.
@@ -148,6 +159,12 @@ export class RiderView {
     const hf = hip.clone().addScaledVector(fwd, 0.1), hb = hip.clone().addScaledVector(fwd, -0.1);
     const kf = this.joint(hf, footF, 0.45, 0.45, side.clone().addScaledVector(fwd, 0.55));
     const kb = this.joint(hb, footB, 0.45, 0.45, side.clone().addScaledVector(fwd, 0.15));
+    if (kneel > 0) {
+      // Knees on the deck, feet behind.
+      const knee = (z: number) => at(0.16, deck + 0.03, z), foot = (z: number) => at(-0.42, deck + 0.02, z), apart = 0.13 * Math.cos(w!.turn || 0);
+      kf.lerp(knee(apart), kneel); kb.lerp(knee(-apart), kneel);
+      footF.lerp(foot(apart), kneel); footB.lerp(foot(-apart), kneel);
+    }
     this.bone('thighF', hf, kf); this.bone('shinF', kf, footF);
     this.bone('thighB', hb, kb); this.bone('shinB', kb, footB);
     const toe = side.clone().multiplyScalar(0.11);
@@ -167,13 +184,14 @@ export class RiderView {
       hfwd.copy(chest).addScaledVector(fwd, 0.62).addScaledVector(up, -0.16);
       hbk.copy(chest).addScaledVector(fwd, 0.3).addScaledVector(up, -0.18).addScaledVector(side, 0.2);
     }
+    if (w && pose.fall === 0) { const [front, back] = w.hold(chest); hfwd.copy(front); hbk.copy(back); }
     const ef = this.joint(sf, hfwd, 0.27, 0.25, up.clone().negate()), eb = this.joint(sb, hbk, 0.27, 0.25, up.clone().negate());
     const reach = (sh: THREE.Vector3, h: THREE.Vector3) => { const v = h.clone().sub(sh); return v.length() > 0.52 ? sh.clone().add(v.setLength(0.52)) : h; };
     this.bone('upperF', sf, ef); this.hand.copy(reach(sf, hfwd));
     this.bone('foreF', ef, this.hand);
     this.bone('upperB', sb, eb); this.bone('foreB', eb, reach(sb, hbk));
     this.head.position.copy(chest).addScaledVector(spine, 0.2).addScaledVector(fwd, 0.03);
-    this.head.rotation.set(0, -s.heading + 0.75, 0);
+    this.head.rotation.set(0, -s.heading + 0.75 + (w ? w.turn * (1 - 1.5 / Math.PI) : 0), 0);
     this.bone('neck', chest, this.head.position);
   }
 

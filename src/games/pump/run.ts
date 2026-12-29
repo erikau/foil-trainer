@@ -90,7 +90,7 @@ export class LessonRun {
     if (v.safe !== undefined) this.sim.safe = v.safe;
     if (v.tow !== undefined) this.tow.speed = v.tow * stallSpeed(this.foil, this.mass);
     if (v.done) this.outcome = { kind: 'passed', stars: this.stars() };
-    else if (this.sim.s.fallen) this.outcome = { kind: 'fell', cause: this.sim.s.fallen };
+    else if (this.sim.s.fallen) this.outcome = { kind: 'fell', cause: this.sim.s.fallen as LessonFall };
     else if (v.failed) this.outcome = { kind: 'fell', cause: v.failed };
   }
 

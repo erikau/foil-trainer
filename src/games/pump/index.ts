@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Buoys } from '../../engine/buoys.ts';
 import { WaveMarks } from '../../engine/marks.ts';
 import { Rope } from '../../engine/rope.ts';
 import { RiderView } from '../../engine/rider.ts';
@@ -6,11 +7,12 @@ import type { CameraMode } from '../../engine/stage.ts';
 import { Stepper } from '../../engine/stepper.ts';
 import { Store } from '../../engine/store.ts';
 import { FOILS, foilById, stallSpeed } from '../../sim/foils.ts';
+import { loadProfile } from '../profile.ts';
 import type { GameInstance, GameModule, Host } from '../registry.ts';
+import { brand, credit, lock, starText } from '../shell.ts';
 import { Bot, STEADY } from './bot.ts';
 import { FALLS } from './coach.ts';
 import { FREE_DEFAULTS, SEAS, SEA_NOTES, freeRide, type FreeOptions } from './free.ts';
-import logo from '../../brand/logo.svg';
 import { touch } from '../../engine/touch.ts';
 import { FootGuide } from './guide.ts';
 import { h, tell } from './dom.ts';
@@ -20,15 +22,15 @@ import { LAB_TESTS, LabRun, type LabTest } from './lab.ts';
 import { ADVICE, LESSONS, lessonFoils, nextFoil, type Lesson } from './lessons.ts';
 import { DOCK_LENGTH, DOCK_PLAN, LessonRun } from './run.ts';
 
-interface Save { weight: number; stars: Record<string, Record<string, number>>; muted: boolean; openAll: boolean }
+interface Save { stars: Record<string, Record<string, number>>; openAll: boolean }
 type Tab = 'lessons' | 'lab' | 'free';
 
 class PumpGame implements GameInstance {
   private readonly host: Host;
-  private readonly store = new Store<Save>('foil-trainer/pump', { weight: 75, stars: {}, muted: false, openAll: false }, (d) => ({
-    weight: Number.isFinite(d.weight) ? Math.min(120, Math.max(45, d.weight)) : 75,
-    stars: d.stars && typeof d.stars === 'object' ? d.stars : {}, muted: !!d.muted, openAll: !!d.openAll,
+  private readonly store = new Store<Save>('foil-trainer/pump', { stars: {}, openAll: false }, (d) => ({
+    stars: d.stars && typeof d.stars === 'object' ? d.stars : {}, openAll: !!d.openAll,
   }));
+  private readonly profile = loadProfile();
   private readonly stepper = new Stepper();
   private tab: Tab = 'lessons';
   private settings = false;
@@ -59,12 +61,12 @@ class PumpGame implements GameInstance {
   private wasWet = false;
   private wasOver = false;
   private fitAt = 0;
-  private gates: THREE.Mesh[] = [];
+  private gates: Buoys | null = null;
   private offKey: () => void;
 
   constructor(host: Host) {
     this.host = host;
-    host.sound.setMuted(this.store.data.muted);
+    host.sound.setMuted(this.profile.data.muted);
     this.offKey = host.input.onKey((c) => this.key(c));
     host.input.onBlur = () => { if (this.mode === 'play') this.pause(); };
     const next = LESSONS.findIndex((l) => !this.passed(l));
@@ -99,14 +101,14 @@ class PumpGame implements GameInstance {
     this.marks = null;
     this.lab?.sides.forEach((s) => s.view?.dispose());
     this.lab = null;
-    this.gates = [];
+    this.gates = null;
     this.host.stage.clearProps();
     this.host.stage.gap = 0;
   }
 
   private prepare(lesson: Lesson, foil: string): void {
     this.clearScene();
-    this.run = new LessonRun(lesson, foilById(foil), this.store.data.weight);
+    this.run = new LessonRun(lesson, foilById(foil), this.profile.data.weight);
     this.rider = new RiderView(foilById(foil));
     this.host.stage.scene.add(this.rider.group);
     if (lesson.tow) { this.rope = new Rope(); this.host.stage.scene.add(this.rope.mesh); }
@@ -122,12 +124,7 @@ class PumpGame implements GameInstance {
     this.lastPumps = this.lastShown = 0;
     this.wasWet = this.wasOver = false;
     if (lesson.dockStart || lesson.course?.dock) this.buildDock(lesson.dockStart ? 0 : -3);
-    lesson.course?.gates.forEach((g) => {
-      const buoy = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.7, 20), new THREE.MeshStandardMaterial({ color: 0xff6a2b, roughness: 0.5 }));
-      buoy.position.set(g.x, 0.6, g.z);
-      this.host.stage.props.add(buoy);
-      this.gates.push(buoy);
-    });
+    if (lesson.course) this.gates = new Buoys(lesson.course.gates, this.host.stage.props);
   }
 
   private buildDock(end: number): void {
@@ -163,11 +160,9 @@ class PumpGame implements GameInstance {
     const at = (id?: string) => (id ? document.getElementById(id)?.getBoundingClientRect().top : undefined);
     const scroll = this.host.ui.querySelector('.body')?.scrollTop ?? 0, before = at(anchor), focus = document.activeElement?.id;
     const tab = (id: Tab, name: string) => h('button', { id: `tab-${id}`, class: 'tab', 'aria-pressed': String(this.tab === id), onclick: () => { this.tab = id; this.renderMenu(); this.host.ui.querySelector('.body')!.scrollTop = 0; this.showPick(); } }, name);
-    const body = h('div', { class: 'body' }, ...(this.tab === 'lessons' ? this.lessonsTab() : this.tab === 'lab' ? this.labTab() : this.freeTab()), this.credit());
+    const body = h('div', { class: 'body' }, ...(this.tab === 'lessons' ? this.lessonsTab() : this.tab === 'lab' ? this.labTab() : this.freeTab()), credit());
     const panel = h('div', { class: 'menu' },
-      h('header', { class: 'brand' },
-        h('img', { src: logo, alt: '', width: 96, height: 96 }),
-        h('div', {}, h('h1', {}, 'Pump Foil Trainer'), h('p', {}, 'Learn the timing of pump foiling', h('span', {}, ', from your first glide to a 2 km downwind run.')))),
+      brand(this.host, 'pump', 'Pump Foil Trainer', 'Learn the timing of pump foiling', ', from your first glide to a 2 km downwind run.'),
       h('nav', { 'aria-label': 'Sections' }, tab('lessons', 'Lessons'), tab('free', 'Free ride'), tab('lab', 'Foil lab')),
       body, this.settingsBar());
     this.host.ui.replaceChildren(panel);
@@ -188,37 +183,25 @@ class PumpGame implements GameInstance {
     else if (c.bottom > b.bottom) body.scrollTop += Math.min(c.bottom - b.bottom, c.top - b.top) - 8;
   }
 
-  /** Who made this, at the end of every tab. */
-  private credit(): HTMLElement {
-    return h('p', { class: 'credit' }, 'Created by Erik Tveitnes · ',
-      h('a', { id: 'linkedin', href: 'https://www.linkedin.com/in/erik-tveitnes/', target: '_blank', rel: 'noopener', 'aria-label': 'Erik Tveitnes on LinkedIn (opens in a new tab)' }, 'LinkedIn'));
-  }
-
   private settingsBar(): HTMLElement {
-    const d = this.store.data, sound = () => (d.muted ? 'sound off' : 'sound on');
-    const sum = h('span', {}), update = () => { sum.textContent = `${d.weight} kg, ${sound()}`; kg.value = `${d.weight} kg`; };
+    const d = this.store.data, me = this.profile.data, sound = () => (me.muted ? 'sound off' : 'sound on');
+    const sum = h('span', {}), update = () => { sum.textContent = `${me.weight} kg, ${sound()}`; kg.value = `${me.weight} kg`; };
     const kg = h('output', {});
     const check = (id: string, name: string, on: boolean, set: (v: boolean) => void) => h('label', { class: 'check' }, h('input', { id, type: 'checkbox', checked: on, onchange: (e: Event) => set((e.target as HTMLInputElement).checked) }), name);
     const box = h('details', { class: 'settings', open: this.settings, ontoggle: () => { this.settings = box.open; } },
       h('summary', { id: 'settings' }, h('b', {}, 'Settings'), sum),
       h('div', {},
-        h('label', { class: 'weight' }, 'Your weight', h('input', { id: 'weight', type: 'range', min: 45, max: 120, value: d.weight, oninput: (e: Event) => { d.weight = Number((e.target as HTMLInputElement).value); update(); this.store.save(); }, onchange: () => this.renderMenu() }), kg),
-        check('sound', 'Sound', !d.muted, () => { this.toggleMute(); update(); }),
+        h('label', { class: 'weight' }, 'Your weight', h('input', { id: 'weight', type: 'range', min: 45, max: 120, value: me.weight, oninput: (e: Event) => { me.weight = Number((e.target as HTMLInputElement).value); update(); this.profile.save(); }, onchange: () => this.renderMenu() }), kg),
+        check('sound', 'Sound', !me.muted, () => { this.toggleMute(); update(); }),
         check('all', 'Unlock all lessons and foils', d.openAll, (v) => { d.openAll = v; this.store.save(); this.renderMenu(); })));
     update();
     return box;
   }
   private toggleMute(): void {
-    this.store.data.muted = !this.store.data.muted;
-    this.store.save();
-    this.host.sound.setMuted(this.store.data.muted);
+    this.profile.data.muted = !this.profile.data.muted;
+    this.profile.save();
+    this.host.sound.setMuted(this.profile.data.muted);
   }
-
-  private starText(n: number): HTMLElement {
-    return h('span', { class: 'stars', 'aria-label': `${n} of 3 stars` }, h('i', {}, '★'.repeat(n)), '★'.repeat(3 - n));
-  }
-
-  private lock(): HTMLElement { return h('span', { class: 'lock', role: 'img', 'aria-label': 'Locked' }); }
 
   /** The list of lessons. The chosen one opens in place, with its instructions and the start button. */
   private lessonsTab(): HTMLElement[] {
@@ -228,7 +211,7 @@ class PumpGame implements GameInstance {
       const on = i === this.pick, ok = this.open(i), id = `lesson-${l.id}`;
       const best = Math.max(0, ...Object.values(this.store.data.stars[l.id] ?? {}));
       const row = h('button', { id, class: 'lesson', 'aria-expanded': String(on), disabled: !ok, onclick: () => { if (on) return; this.pick = i; this.more = false; this.renderMenu(id); this.showPick(); } },
-        h('span', { class: 'n' }, String(i + 1)), h('span', { class: 't' }, l.title), ok ? this.starText(best) : this.lock());
+        h('span', { class: 'n' }, String(i + 1)), h('span', { class: 't' }, l.title), ok ? starText(best) : lock());
       return h('li', { class: on ? 'open' : '' }, row, on && this.lessonCard(l, i));
     }))];
   }
@@ -238,17 +221,17 @@ class PumpGame implements GameInstance {
     const foils = h('div', { class: 'foils', role: 'group', 'aria-label': 'Foil size' }, ...lessonFoils(l).map((x) => {
       const ok = this.foilOpen(l, x.id);
       return h('button', { id: `foil-${x.id}`, 'aria-pressed': String(x.id === this.foil), disabled: !ok, title: ok ? x.character : 'Pass this lesson on the next bigger foil first', onclick: () => { this.foil = x.id; this.renderMenu(); } },
-        h('b', {}, x.name), ok ? this.starText(this.stars(l, x.id)) : this.lock());
+        h('b', {}, x.name), ok ? starText(this.stars(l, x.id)) : lock());
     }));
     const more = h('details', { class: 'more', open: this.more, ontoggle: () => { this.more = more.open; } },
       h('summary', { id: 'more' }, 'More about this lesson'), ...l.briefing.map((p) => h('p', {}, tell(p))));
     return h('div', { class: 'card-body' },
       h('p', { class: 'goal-line' }, `Goal: ${l.goal[0].toLowerCase()}${l.goal.slice(1)}`),
       h('ul', { class: 'steps' }, ...l.steps.map((p) => h('li', {}, tell(p)))),
-      h('dl', { class: 'aims' }, h('dt', {}, this.starText(2)), h('dd', {}, l.stars[0]), h('dt', {}, this.starText(3)), h('dd', {}, l.stars[1])),
+      h('dl', { class: 'aims' }, h('dt', {}, starText(2)), h('dd', {}, l.stars[0]), h('dt', {}, starText(3)), h('dd', {}, l.stars[1])),
       more,
       h('div', { class: 'pick-foil' }, h('h3', {}, 'Foil size, cm²'), foils,
-        h('p', { class: 'char' }, `${f.character} Flies from about ${(stallSpeed(f, this.store.data.weight) * 3.6).toFixed(0)} km/h.`)),
+        h('p', { class: 'char' }, `${f.character} Flies from about ${(stallSpeed(f, this.profile.data.weight) * 3.6).toFixed(0)} km/h.`)),
       h('div', { class: 'cta' },
         h('button', { class: 'go play', onclick: () => this.start(l, this.foil) }, `Start lesson ${i + 1}`),
         h('button', { onclick: () => this.start(l, this.foil, true) }, 'Watch demo')));
@@ -302,7 +285,7 @@ class PumpGame implements GameInstance {
     this.host.sound.unlock();
     this.clearScene();
     const L = this.labPick;
-    this.lab = new LabRun(L.a, L.b, this.store.data.weight, L.test);
+    this.lab = new LabRun(L.a, L.b, this.profile.data.weight, L.test);
     this.lab.sides.forEach((s, i) => { s.view = new RiderView(foilById(s.foil), i ? 0x3aa7e0 : 0xff6a2b); this.host.stage.scene.add(s.view.group); });
     this.host.stage.resetCamera();
     this.host.stage.ahead = 0;
@@ -381,7 +364,7 @@ class PumpGame implements GameInstance {
     acts.push(h('button', { onclick: () => this.again() }, 'Again'), menu);
     acts[0].classList.add('go');
     const r = run.rhythm, off = r.pumps.length ? r.pumps.reduce((a, p) => a + p.error, 0) / r.pumps.length : 0;
-    this.show(this.starText(o.stars), h('h2', {}, `${l.title}: passed`),
+    this.show(starText(o.stars), h('h2', {}, `${l.title}: passed`),
       h('p', {}, r.pumps.length > 2 && l.id !== 'glide' ? `${Math.round(r.accuracy * 100)}% of your pumps were on time.${Math.abs(off) > 0.05 ? ` You tend to be a little ${off > 0 ? 'late' : 'early'}.` : ''}` : tell(l.tip)),
       o.stars < 3 ? h('p', { class: 'char' }, `For ${o.stars + 1} stars: ${l.stars[o.stars - 1].toLowerCase()}.`) : '',
       h('div', { class: 'actions' }, ...acts));
@@ -443,13 +426,7 @@ class PumpGame implements GameInstance {
       this.marks.update(s, run.sim.waves, !!run.view.zone, run.view.meet, active ? dt : 0, now);
     }
     if (active && !pose.dock) stage.wake(s, dt);
-    this.gates.forEach((g, i) => {
-      const on = i === (run.view.gate ?? 0);
-      g.scale.setScalar(on ? 1.25 + Math.sin(now * 5) * 0.08 : 0.8);
-      const m = g.material as THREE.MeshStandardMaterial;
-      m.color.set(on ? 0xff6a2b : i < (run.view.gate ?? 0) ? 0x6fc7c2 : 0xf4f7f5);
-      m.emissive.set(on ? 0x6a2000 : 0);
-    });
+    this.gates?.update(run.view.gate ?? 0, now);
     sound.ride(s.speed, s.wet, towed, this.mode === 'play' && !pose.dock);
     const cam = pose.dock ? { ...s, x: d!.x + 0.4 } : s;
     stage.frame(cam, run.sim.waves, this.camera, dt, now, run.lesson.showLift ? 1 : 0);
@@ -515,4 +492,4 @@ class PumpGame implements GameInstance {
   }
 }
 
-export const pumpGame: GameModule = { id: 'pump', title: 'Pump Foil Trainer', start: (host) => new PumpGame(host) };
+export const pumpGame: GameModule = { id: 'pump', title: 'Pump Foil Trainer', course: 'Pump foiling', start: (host) => new PumpGame(host) };
