@@ -45,7 +45,9 @@ Layers, from the bottom up:
 
 1. **`src/sim/`**: pure physics. `FoilSim.step(controls)` advances exactly one `DT` (1/240 s) and mutates `sim.s`. Rider and foil are two masses joined by legs. `WaveField` supplies surface height and water velocity, `WindField` the wind with gusts that travel downwind, and `Wing` is a `ForceSource` for `FoilSim`.
 2. **`src/engine/`**: rendering, input, sound and saving, shared by all games.
-3. **`src/games/`**: `registry.ts` defines `GameModule`, `GameInstance` and `Host`. `main.ts` opens the course in the address (`#wing`), or the last one played, and `host.open(id)` switches. `shell.ts` has the menu parts both courses use, and `profile.ts` the rider's weight and sound setting (`foil-trainer/rider`). New games go in through `GAMES`, not into an existing one.
+3. **`src/games/`**: `registry.ts` defines `GameModule`, `GameInstance` and `Host`. `main.ts` opens the course in the address (`#pump`, `#wing`), or the home screen without one. `host.open(id)` switches and `host.open(null)` goes home, each as a step in the browser history. `shell.ts` has the menu parts both courses use, `profile.ts` the rider's weight and sound setting (`foil-trainer/rider`), and `progress.ts` the saved stars and which lesson is next. New games go in through `GAMES`, not into an existing one.
+
+The home screen (`home.ts`) gives both courses the same space. Each half runs its course's `show`, a bot in the real simulation, with no video files. Two `Stage`s share one renderer: `stage.twin` is the second, and `pane` says which part of the page each draws. CSS decides where the halves and words are, and `Home.fit` reads that every frame, so change the layout in `style.css`. Halves are side by side on wide screens and stacked on upright ones.
 
 How a pump lesson runs:
 
@@ -88,4 +90,4 @@ How the wing course differs (research and reasoning in `docs/wing-foiling.md`):
 ## Extending
 
 - **Foil:** add a line to `FOILS` in `src/sim/foils.ts`, then its id to the `foils` lists in `lessons.ts`. The unlock order is in `nextFoil`.
-- **Course:** write a `GameModule` and add it to `GAMES`. For anything that pulls on the rider, pass a `ForceSource` to `FoilSim`: it returns the forward pull, the lift and the sideways pull each step. `sim/wing.ts` and the tow rope in `run.ts` are examples.
+- **Course:** write a `GameModule`, with a `show` for the home screen, and add it to `GAMES`. The home screen has room for two. For anything that pulls on the rider, pass a `ForceSource` to `FoilSim`: it returns the forward pull, the lift and the sideways pull each step. `sim/wing.ts` and the tow rope in `run.ts` are examples.

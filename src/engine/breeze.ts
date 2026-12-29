@@ -16,7 +16,8 @@ export class Breeze {
     this.mesh.renderOrder = 6;
   }
 
-  update(wind: WindField, x: number, z: number, t: number, dt: number): void {
+  /** `behind`: only show streaks beyond the rider. From the side, nearer ones would cross the water that is cut open. */
+  update(wind: WindField, x: number, z: number, t: number, dt: number, behind = false): void {
     this.at.forEach((p, i) => {
       const v = wind.at(p.x, p.z, t), speed = Math.hypot(v.x, v.z);
       p.x += v.x * dt; p.z += v.z * dt; p.age += dt;
@@ -24,7 +25,7 @@ export class Breeze {
       if (p.x - x > REACH) p.x -= 2 * REACH; else if (x - p.x > REACH) p.x += 2 * REACH;
       if (p.z - z > REACH) p.z -= 2 * REACH; else if (z - p.z > REACH) p.z += 2 * REACH;
       if (p.age > 3) p.age = 0;
-      const life = Math.sin((p.age / 3) * Math.PI), near = Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / REACH), force = Math.max(0.2, 1 + 1.7 * wind.gust(p.x, p.z, t));
+      const life = Math.sin((p.age / 3) * Math.PI), near = behind && p.z > z ? 0 : Math.max(0, 1 - Math.hypot(p.x - x, p.z - z) / REACH), force = Math.max(0.2, 1 + 1.7 * wind.gust(p.x, p.z, t));
       this.q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.atan2(v.z, v.x));
       this.m.compose(new THREE.Vector3(p.x, p.y, p.z), this.q, new THREE.Vector3((0.4 + speed * 0.17) * life * force, 1, 0.028 * life * Math.min(2.4, force) * Math.min(1, near * 3) + 1e-4));
       this.mesh.setMatrixAt(i, this.m);

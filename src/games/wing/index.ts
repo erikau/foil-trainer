@@ -5,13 +5,13 @@ import { h } from '../../engine/dom.ts';
 import { RiderView } from '../../engine/rider.ts';
 import type { CameraMode } from '../../engine/stage.ts';
 import { Stepper } from '../../engine/stepper.ts';
-import { Store } from '../../engine/store.ts';
 import { touch } from '../../engine/touch.ts';
 import { WingView } from '../../engine/wing.ts';
 import { FOILS, foilById, stallSpeed } from '../../sim/foils.ts';
 import { MAST } from '../../sim/sim.ts';
 import { KNOT } from '../../sim/wind.ts';
 import { loadProfile } from '../profile.ts';
+import { loadSave, passed, standing, type Save } from '../progress.ts';
 import { FootGuide } from '../pump/guide.ts';
 import type { GameInstance, GameModule, Host } from '../registry.ts';
 import { brand, credit, lock, starText } from '../shell.ts';
@@ -21,18 +21,18 @@ import { FREE_DEFAULTS, SEAS, SIZES, WINDS, cruise, freeRide, sizeNote, type Fre
 import { WingHud, tell } from './hud.ts';
 import { LESSONS, areaFor, goodSize, nextFoil, unlocked, type WingLesson } from './lessons.ts';
 import { WingRun, type WingInput } from './run.ts';
+import { WingShow } from './show.ts';
 
-interface Save { stars: Record<string, Record<string, number>>; openAll: boolean }
 const REST: WingInput = { press: false, foot: 0, lean: 0, sheet: 0, lift: false };
 /** Height of the sand in the beach lesson. */
 const SAND = 0.16;
 const ROOM = 1.45;
 
+const where = (save: Save) => standing(LESSONS, save, (l) => save.openAll || unlocked(l, (x) => passed(save, x)));
+
 class WingGame implements GameInstance {
   private readonly host: Host;
-  private readonly store = new Store<Save>('foil-trainer/wing', { stars: {}, openAll: false }, (d) => ({
-    stars: d.stars && typeof d.stars === 'object' ? d.stars : {}, openAll: !!d.openAll,
-  }));
+  private readonly store = loadSave('wing');
   private readonly profile = loadProfile();
   private readonly stepper = new Stepper();
   private tab: 'lessons' | 'free' = 'lessons';
@@ -65,14 +65,14 @@ class WingGame implements GameInstance {
   private wasAir = false;
   private offKey: () => void;
 
-  constructor(host: Host) {
+  constructor(host: Host, free = false) {
     this.host = host;
     host.sound.setMuted(this.profile.data.muted);
     host.stage.room = ROOM;
     this.offKey = host.input.onKey((c) => this.key(c));
     host.input.onBlur = () => { if (this.mode === 'play') this.pause(); };
-    const next = LESSONS.findIndex((l) => !this.passed(l) && this.open(l));
-    this.pick = Math.max(0, next);
+    this.pick = where(this.store.data).next ?? 0;
+    if (free) this.tab = 'free';
     this.menu();
   }
 
@@ -88,7 +88,7 @@ class WingGame implements GameInstance {
 
   // --- Progress ------------------------------------------------------------
   private stars(l: WingLesson, foil: string): number { return this.store.data.stars[l.id]?.[foil] ?? 0; }
-  private passed(l: WingLesson): boolean { return Object.values(this.store.data.stars[l.id] ?? {}).some((n) => n > 0); }
+  private passed(l: WingLesson): boolean { return passed(this.store.data, l); }
   private open(l: WingLesson): boolean { return this.store.data.openAll || this.passed(l) || unlocked(l, (x) => this.passed(x)); }
   private foilOpen(l: WingLesson, id: string): boolean {
     if (this.store.data.openAll || id === '1600' || id === '2000' || this.stars(l, id) > 0) return true;
@@ -165,7 +165,7 @@ class WingGame implements GameInstance {
     const tab = (id: 'lessons' | 'free', name: string) => h('button', { id: `tab-${id}`, class: 'tab', 'aria-pressed': String(this.tab === id), onclick: () => { this.tab = id; this.renderMenu(); ui.querySelector('.body')!.scrollTop = 0; this.showPick(); } }, name);
     const body = h('div', { class: 'body' }, ...(this.tab === 'lessons' ? this.lessonsTab() : this.freeTab()), credit());
     const panel = h('div', { class: 'menu' },
-      brand(this.host, 'wing', 'Wing Foil Trainer', 'Learn to wing foil', ', from holding the wing on the beach to your first jumps.'),
+      brand(this.host, 'Wing Foil Trainer', 'Learn to wing foil', ', from holding the wing on the beach to your first jumps.'),
       h('nav', { class: 'two', 'aria-label': 'Sections' }, tab('lessons', 'Lessons'), tab('free', 'Free ride')),
       body, this.settingsBar());
     ui.replaceChildren(panel);
@@ -300,7 +300,7 @@ class WingGame implements GameInstance {
   private key(code: string): void {
     if (code === 'KeyM' && this.mode !== 'menu') this.toggleMute();
     if (code === 'Escape') {
-      if (this.mode === 'play') this.pause(); else if (this.mode === 'paused') this.resume(); else if (this.mode === 'over') this.menu();
+      if (this.mode === 'play') this.pause(); else if (this.mode === 'paused') this.resume(); else if (this.mode === 'over') this.menu(); else this.host.open(null);
       return;
     }
     if (code === 'Enter' && this.overlay && document.activeElement?.tagName !== 'BUTTON') { this.overlay.querySelector<HTMLButtonElement>('.go')?.click(); return; }
@@ -400,4 +400,10 @@ class WingGame implements GameInstance {
   }
 }
 
-export const wingGame: GameModule = { id: 'wing', title: 'Wing Foil Trainer', course: 'Wing foiling', start: (host) => new WingGame(host) };
+export const wingGame: GameModule = {
+  id: 'wing', title: 'Wing Foil Trainer', course: 'Wing foiling',
+  pitch: 'The wind is the engine. Learn to hold the wing, fly and turn, all the way to your first jumps.',
+  standing: () => where(loadSave('wing').data),
+  show: (stage) => new WingShow(stage),
+  start: (host, free) => new WingGame(host, free),
+};

@@ -6,6 +6,8 @@ import { SeaLife } from './sealife.ts';
 import { Water } from './water.ts';
 
 export type CameraMode = 'side' | 'chase' | 'pair';
+/** Part of the page, in pixels from its top left corner. */
+export interface Pane { x: number; y: number; w: number; h: number }
 
 /** Renderer, sky, water, spray and camera, shared by every game. */
 export class Stage {
@@ -18,7 +20,7 @@ export class Stage {
   private readonly life = new SeaLife();
   /** Objects belonging to the current lesson. */
   readonly props = new THREE.Group();
-  /** Pixels at the left hidden by a panel, so the rider can be framed beside it. */
+  /** Pixels at the left hidden by a panel, so the rider can be framed beside it. Negative: at the right. */
   inset = 0;
   /** Side view: metres to look ahead of the rider. */
   ahead = 0;
@@ -27,6 +29,11 @@ export class Stage {
   private away = 5.4;
   /** Pixels hidden by panels above and below, on small screens. The rider is fitted in between. */
   cover = { top: 0, bottom: 0 };
+  /** Where to draw. Null fills the page. */
+  pane: Pane | null = null;
+  private readonly host: HTMLElement;
+  private readonly full: Pane = { x: 0, y: 0, w: 1, h: 1 };
+  private other: Stage | null = null;
   private w = 1;
   private h = 1;
   /** Distance between the two riders in the pair view. */
@@ -40,11 +47,15 @@ export class Stage {
   private snap = true;
   private camHeading = 0;
 
-  constructor(host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.toneMapping = THREE.NoToneMapping;
-    host.appendChild(this.renderer.domElement);
+  /** `renderer`: draw with one that is there already, for a second scene on the same page. */
+  constructor(host: HTMLElement, renderer?: THREE.WebGLRenderer) {
+    this.host = host;
+    this.renderer = renderer ?? new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    if (!renderer) {
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      host.appendChild(this.renderer.domElement);
+    }
     const horizon = new THREE.Color(0xd3e6e6), sun = new THREE.Vector3(0.45, 0.42, -0.78).normalize();
     this.scene.fog = new THREE.Fog(horizon, 90, 620);
     this.scene.add(new THREE.HemisphereLight(0xe8f6ff, 0x2f6a70, 2.1));
@@ -90,14 +101,24 @@ export class Stage {
     this.spray.renderOrder = 7;
     this.scene.add(this.spray);
     const size = () => {
-      this.w = Math.max(1, host.clientWidth);
-      this.h = Math.max(1, host.clientHeight);
-      this.renderer.setSize(this.w, this.h);
-      this.camera.aspect = this.w / this.h;
-      this.camera.updateProjectionMatrix();
+      this.full.w = Math.max(1, host.clientWidth);
+      this.full.h = Math.max(1, host.clientHeight);
+      if (!renderer) this.renderer.setSize(this.full.w, this.full.h);
+      this.fit();
     };
     new ResizeObserver(size).observe(host);
     size();
+  }
+
+  /** A second scene with its own water and camera, drawn by the same renderer. Give both a `pane`. Made once, on first use. */
+  get twin(): Stage { return this.other ??= new Stage(this.host, this.renderer); }
+
+  private fit(): void {
+    const { w, h } = this.pane ?? this.full;
+    this.w = w;
+    this.h = h;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
   }
 
   /** Screen pixels per metre at the rider, in the side view. */
@@ -132,6 +153,7 @@ export class Stage {
   }
 
   frame(s: SimState, waves: WaveField, mode: CameraMode, dt: number, realTime: number, lift: number): void {
+    this.fit();
     const cut = mode === 'side';
     this.water.update(waves, s.t, realTime, s.x, s.z, cut, lift, this.wind);
     this.far.position.set(s.x, 0, s.z);
@@ -171,7 +193,7 @@ export class Stage {
     this.camera.lookAt(this.look);
     // Tall or crowded screens need a wider view. Rider and foil fill 64% of the height from the side, less from behind, centred at 40%.
     const { w, h, cover } = this, free = Math.max(80, h - cover.top - cover.bottom);
-    const wide = Math.max(1, (0.72 * h) / (w - this.inset), cover.bottom ? ((mode === 'side' ? 0.72 : 0.5) * h) / free : 1);
+    const wide = Math.max(1, (0.72 * h) / (w - Math.abs(this.inset)), cover.bottom ? ((mode === 'side' ? 0.72 : 0.5) * h) / free : 1);
     this.camera.fov = (Math.atan(Math.tan((21 * Math.PI) / 180) * wide) * 360) / Math.PI;
     const up = cover.bottom ? h / 2 - (0.105 * h) / wide - (cover.top + free / 2) : 0;
     if (this.inset || up) this.camera.setViewOffset(w, h, -this.inset / 2, up, w, h);
@@ -184,6 +206,10 @@ export class Stage {
       a.setXYZ(i, d.p.x, d.p.y, d.p.z);
     });
     a.needsUpdate = true;
+    const { x, y } = this.pane ?? this.full, bottom = this.full.h - y - h;
+    this.renderer.setScissorTest(!!this.pane);
+    this.renderer.setScissor(x, bottom, w, h);
+    this.renderer.setViewport(x, bottom, w, h);
     this.renderer.render(this.scene, this.camera);
   }
 }

@@ -7,9 +7,9 @@
 A Three.js game that teaches foiling, in two courses:
 
 - **Pump foiling**: the timing of the pump, from a first glide to a 2 km downwind run.
-- **Wing foiling**: holding the wing, standing up, flying, gusts, upwind and downwind, tacks, jibes and jumps. Link straight to it with `#wing`.
+- **Wing foiling**: holding the wing, standing up, flying, gusts, upwind and downwind, tacks, jibes and jumps.
 
-Switch between them at the top of the menu. Each keeps its own lessons and stars. Your weight and sound setting are shared.
+The home screen shows both side by side, each with a rider playing live. Pick one to open its lessons or free ride, and use **Change course** to come back. Link straight to a course with `#pump` or `#wing`. Each keeps its own lessons and stars. Your weight and sound setting are shared.
 
     npm install
     npm run dev      # then open the address it prints
@@ -45,7 +45,7 @@ On a phone or tablet: hold Press, or anywhere on the water, and use the on-scree
 - `src/games/pump/`: lessons, coach, HUD, foil lab and free ride. Lessons are data in `lessons.ts`.
 - `src/sim/wind.ts`, `src/sim/wing.ts`: wind with travelling gusts, and the hand-held wing.
 - `src/games/wing/`: the wing course, built the same way as the pump course.
-- `src/games/registry.ts`: the list of courses. `shell.ts` and `profile.ts` hold what they share.
+- `src/games/registry.ts`: the list of courses. `home.ts` is the home screen. `shell.ts`, `profile.ts` and `progress.ts` hold what the courses share.
 - `scripts/bots.sh`: plays every lesson on every foil and prints pass rates. Useful after changing the physics.
 - `scripts/wing-bots.ts`: the same for the wing course. `scripts/polar.ts` prints how fast a wing pulls each foil on every course.
 
@@ -53,7 +53,7 @@ The research and the reasoning behind the wing course are in [docs/wing-foiling.
 
 ## Adding a course
 
-1. Write a module that implements `GameModule` in `src/games/registry.ts` and add it to `GAMES`. It appears in the switch at the top of the menu.
+1. Write a module that implements `GameModule` in `src/games/registry.ts` and add it to `GAMES`. Its `show` is the rider on the home screen, which has room for two courses.
 2. For anything that pulls on the rider, pass a `ForceSource` to `FoilSim`. It returns the forward pull, the lift and the sideways pull each step. `src/sim/wing.ts` is an example.
 
 ## What it is and isn't

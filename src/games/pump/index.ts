@@ -5,9 +5,9 @@ import { Rope } from '../../engine/rope.ts';
 import { RiderView } from '../../engine/rider.ts';
 import type { CameraMode } from '../../engine/stage.ts';
 import { Stepper } from '../../engine/stepper.ts';
-import { Store } from '../../engine/store.ts';
 import { FOILS, foilById, stallSpeed } from '../../sim/foils.ts';
 import { loadProfile } from '../profile.ts';
+import { loadSave, passed, standing, type Save } from '../progress.ts';
 import type { GameInstance, GameModule, Host } from '../registry.ts';
 import { brand, credit, lock, starText } from '../shell.ts';
 import { Bot, STEADY } from './bot.ts';
@@ -21,15 +21,15 @@ import { Hud } from './hud.ts';
 import { LAB_TESTS, LabRun, type LabTest } from './lab.ts';
 import { ADVICE, LESSONS, lessonFoils, nextFoil, type Lesson } from './lessons.ts';
 import { DOCK_LENGTH, DOCK_PLAN, LessonRun } from './run.ts';
+import { PumpShow } from './show.ts';
 
-interface Save { stars: Record<string, Record<string, number>>; openAll: boolean }
 type Tab = 'lessons' | 'lab' | 'free';
+
+const where = (save: Save) => standing(LESSONS, save);
 
 class PumpGame implements GameInstance {
   private readonly host: Host;
-  private readonly store = new Store<Save>('foil-trainer/pump', { stars: {}, openAll: false }, (d) => ({
-    stars: d.stars && typeof d.stars === 'object' ? d.stars : {}, openAll: !!d.openAll,
-  }));
+  private readonly store = loadSave('pump');
   private readonly profile = loadProfile();
   private readonly stepper = new Stepper();
   private tab: Tab = 'lessons';
@@ -64,13 +64,13 @@ class PumpGame implements GameInstance {
   private gates: Buoys | null = null;
   private offKey: () => void;
 
-  constructor(host: Host) {
+  constructor(host: Host, free = false) {
     this.host = host;
     host.sound.setMuted(this.profile.data.muted);
     this.offKey = host.input.onKey((c) => this.key(c));
     host.input.onBlur = () => { if (this.mode === 'play') this.pause(); };
-    const next = LESSONS.findIndex((l) => !this.passed(l));
-    this.pick = next < 0 ? 0 : next;
+    this.pick = where(this.store.data).next ?? 0;
+    if (free) this.tab = 'free';
     this.menu();
   }
 
@@ -83,7 +83,7 @@ class PumpGame implements GameInstance {
 
   // --- Progress ------------------------------------------------------------
   private stars(l: Lesson, foil: string): number { return this.store.data.stars[l.id]?.[foil] ?? 0; }
-  private passed(l: Lesson): boolean { return Object.values(this.store.data.stars[l.id] ?? {}).some((n) => n > 0); }
+  private passed(l: Lesson): boolean { return passed(this.store.data, l); }
   private open(i: number): boolean { return i === 0 || this.store.data.openAll || this.passed(LESSONS[i]) || this.passed(LESSONS[i - 1]); }
   private foilOpen(l: Lesson, id: string): boolean {
     if (this.store.data.openAll || id === '1600' || id === '2000' || this.stars(l, id) > 0) return true;
@@ -162,7 +162,7 @@ class PumpGame implements GameInstance {
     const tab = (id: Tab, name: string) => h('button', { id: `tab-${id}`, class: 'tab', 'aria-pressed': String(this.tab === id), onclick: () => { this.tab = id; this.renderMenu(); this.host.ui.querySelector('.body')!.scrollTop = 0; this.showPick(); } }, name);
     const body = h('div', { class: 'body' }, ...(this.tab === 'lessons' ? this.lessonsTab() : this.tab === 'lab' ? this.labTab() : this.freeTab()), credit());
     const panel = h('div', { class: 'menu' },
-      brand(this.host, 'pump', 'Pump Foil Trainer', 'Learn the timing of pump foiling', ', from your first glide to a 2 km downwind run.'),
+      brand(this.host, 'Pump Foil Trainer', 'Learn the timing of pump foiling', ', from your first glide to a 2 km downwind run.'),
       h('nav', { 'aria-label': 'Sections' }, tab('lessons', 'Lessons'), tab('free', 'Free ride'), tab('lab', 'Foil lab')),
       body, this.settingsBar());
     this.host.ui.replaceChildren(panel);
@@ -329,6 +329,7 @@ class PumpGame implements GameInstance {
       if (this.mode === 'play') this.pause();
       else if (this.mode === 'paused') this.resume();
       else if (this.mode === 'over' || this.mode === 'lab') this.menu();
+      else this.host.open(null);
       return;
     }
     if (code === 'Enter' && this.overlay && document.activeElement?.tagName !== 'BUTTON') { this.overlay.querySelector<HTMLButtonElement>('.go')?.click(); return; }
@@ -492,4 +493,10 @@ class PumpGame implements GameInstance {
   }
 }
 
-export const pumpGame: GameModule = { id: 'pump', title: 'Pump Foil Trainer', course: 'Pump foiling', start: (host) => new PumpGame(host) };
+export const pumpGame: GameModule = {
+  id: 'pump', title: 'Pump Foil Trainer', course: 'Pump foiling',
+  pitch: 'Your legs are the engine. Learn the timing, from your first glide to a 2 km downwind run.',
+  standing: () => where(loadSave('pump').data),
+  show: (stage) => new PumpShow(stage),
+  start: (host, free) => new PumpGame(host, free),
+};

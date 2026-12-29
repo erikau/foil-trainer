@@ -8,13 +8,12 @@ export const starText = (n: number): HTMLElement => h('span', { class: 'stars', 
 
 export const lock = (): HTMLElement => h('span', { class: 'lock', role: 'img', 'aria-label': 'Locked' });
 
-/** The name on top, with the switch between the courses under it. */
-export function brand(host: Host, id: string, title: string, line: string, rest: string): HTMLElement {
+/** The name on top, with the way back to the home screen under it. */
+export function brand(host: Host, title: string, line: string, rest: string): HTMLElement {
   return h('header', { class: 'brand' },
     h('img', { src: logo, alt: '', width: 96, height: 96 }),
     h('div', {}, h('h1', {}, title), h('p', {}, line, h('span', {}, rest)),
-      h('div', { class: 'courses', role: 'group', 'aria-label': 'Course' }, ...host.courses.map((c) =>
-        h('button', { id: `course-${c.id}`, 'aria-pressed': String(c.id === id), onclick: () => { if (c.id !== id) host.open(c.id); } }, c.name)))));
+      h('button', { id: 'home', class: 'back', onclick: () => host.open(null) }, 'Change course')));
 }
 
 /** Who made this, at the end of every tab. */
