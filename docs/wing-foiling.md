@@ -31,13 +31,16 @@ Two things the sources disagree on or leave out:
 | 6 | Every direction | | Upwind: too close and it all stops |
 | 7 | Tack | Wing overhead in a turn | When to raise it and when to lower it |
 | 8 | Jibe | | Carrying speed round with no pull |
-| 9 | Up and back | All of it | Zigzagging to an upwind buoy and back |
+| 9 | Up and back | Back hand, wing and steering together | Zigzagging to an upwind buoy and back |
 | 10 | Leave the water | Press | Spring, then level the board |
 | 11 | Hang in the air | Wing overhead in a jump | Keeping it up until the foil is back in |
+| 12 | All together | All of it, except jumps | Lift-off, height, gusts, tacks and jibes in one ride |
 
 Tack comes first in the list, but Tonic calls being able to jibe a prerequisite. So both open at the same time, and the text says that either order is fine.
 
-In lessons 7, 8, 10 and 11 the back hand trims itself, so there is one new thing to think about. Lesson 9 hands it back.
+In lessons 7, 8, 10 and 11 the back hand trims itself, so there is one new thing to think about. Lesson 9 hands it back, but the board still holds its own height and the wind is even. Lesson 12 takes those two away as well.
+
+"All together" opens after lesson 9, so nobody has to master jumps first. Its buoys below the top one lie in a slalom, so each needs a turn. Touching down costs stars but doesn't end the ride. The coach sends a slow rider across the wind and holds that course until there is speed to spare. Turning upwind as soon as the board came free put riders straight back in the water, and a course that changed with every loss of speed was worse, because each change needs a new trim.
 
 ## Wind and wing in the engine
 

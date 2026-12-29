@@ -6,6 +6,8 @@ import type { WingInput, WingRun } from './run.ts';
 
 /** Seconds between decisions, like someone who looks, thinks and then moves. */
 const THINK = 0.12;
+/** Corrects the course from where the arrow on screen shows, radians. Any tighter, and a late rider weaves in a way people don't. */
+const OFF = 0.2;
 
 /** Rides like a person who follows the coach: a bit late, a bit uneven, keys on or off only. */
 export class WingBot {
@@ -38,7 +40,7 @@ export class WingBot {
     let lean = 0, sheet = 0;
     if (uses.includes('lean') && view.heading !== undefined) {
       const e = wrap(view.heading - s.heading) - s.rollRate * 0.12;
-      lean = e > 0.1 ? 1 : e < -0.1 ? -1 : 0;
+      lean = e > OFF ? 1 : e < -OFF ? -1 : 0;
     }
     if (uses.includes('sheet') && w.up < 0.2) {
       const band = view.pull, tap = this.tap;

@@ -118,10 +118,10 @@ export function wingFor(run: WingRun, goal: number, up: boolean): boolean {
   return !(now > 15 * deg && now < 165 * deg && w.awa * side > 14 * deg);
 }
 
-/** The course to steer for a buoy: straight there if the wind allows, otherwise zigzag up or down. */
-export function sailTo(run: WingRun, g: Gate): number {
+/** The course to steer for a buoy: straight there if the wind allows, otherwise zigzag up or down. `up` is how close to the wind to go, degrees. */
+export function sailTo(run: WingRun, g: Gate, up = 52): number {
   const { s } = run.sim, from = run.wind.origin, side = run.wing.s.side;
-  const UP = 52 * deg, DOWN = 132 * deg;
+  const UP = up * deg, DOWN = 132 * deg;
   const bearing = Math.atan2(g.z - s.z, g.x - s.x), a = wrap(from - bearing), own = a * side;
   if (Math.abs(a) < UP) return from - side * UP;
   // Turning is worth it only once the other side leads straight there.
@@ -328,6 +328,42 @@ export function turns(kind: keyof typeof TURNS, count: number): Tracker {
   };
 }
 
+/** The whole ride: lift off, tack up and jibe down in gusts, with nothing automatic. One hint at a time, the most urgent first. */
+function fullRide(gates: Gate[], limit: number): Tracker {
+  let g = 0, up = false, flown = false, touches = 0, last = 0, warned = false, slow = true, sent = false;
+  return {
+    rate: byMisses(() => touches),
+    update(run, c) {
+      const { sim, wind } = run, s = sim.s, w = run.wing.s, air = flying(sim), fast = s.speed > sim.stall * 1.2;
+      let say: string | undefined;
+      if (air && !up) { up = true; if (!flown) say = 'You’re flying. Stay across the wind and let the speed build.'; flown = true; }
+      else if (up && s.wet) { up = false; touches++; say = 'Touched down. Fill the wing, build speed and lift off again.'; }
+      // Crawling along on the board gets you nowhere, so buoys count from the first lift-off.
+      if (flown && g < gates.length && near(gates[g], s)) { g++; say = g === 1 ? 'Top buoy. Now down the wind, from side to side.' : g < gates.length ? 'Good. Jibe, and on to the next buoy.' : undefined; }
+      // Across the wind to get going, and no other course until there is plenty of speed: every change of course is a new trim.
+      if (s.speed < sim.stall * 0.9) slow = true; else if (slow && up && s.speed > sim.stall * 2) { slow = false; if (!sent) { sent = true; say = 'Plenty of speed. Now zigzag up to the buoy.'; } }
+      const course = sailTo(run, gates[Math.min(g, gates.length - 1)], 56), swap = wrap(wind.origin - course) * w.side < 0;
+      const turning = c.lift || w.up > 0.1 || (swap && !slow);
+      const heading = slow && !turning ? wind.origin - w.side * 90 * deg : course;
+      const lift = wingFor(run, heading, c.lift), off = wrap(heading - s.heading), k = wind.gust(s.x, s.z, s.t);
+      if (k > GUST && last <= GUST && !warned && !lift && up) { warned = true; say = 'Here’s a gust. Let out (S) if the pull gets heavy.'; }
+      last = k;
+      // In a turn and in a heavy gust the hands come first. Height costs speed, so don't ask for it without.
+      const heavy = w.up < 0.2 && w.lean > HOLD * 0.88, height = footFor(sim, LEVEL), foot = lift || heavy || (height < 0 && !fast) ? 0 : height;
+      const hint = lift ? `Wing overhead (E), and turn ${arrow(off)}.`
+        : w.up > 0.2 ? 'Bring the wing down.'
+        : heavy ? 'Too much pull to hold. Let out (S).'
+        : foot > 0 ? 'Front foot (D): a little lower.'
+        : foot < 0 ? (up ? 'Back foot (A): a little higher.' : 'Fast enough. Back foot (A) to lift off.')
+        : trimHint(run) ?? (Math.abs(off) > 0.25 ? `Steer ${arrow(off)}.` : !slow ? 'Flying well. Watch for the next gust.' : up ? 'Stay across the wind until you have more speed.' : 'Good pull. Let the speed build.');
+      return {
+        progress: g / gates.length, label: `${g} of ${gates.length} buoys${touches ? `, ${touches} touchdown${touches > 1 ? 's' : ''}` : ''}`, done: g >= gates.length,
+        gate: g, heading, band: LEVEL, hint, say, want: { lift, foot }, failed: run.time > limit ? 'drifted' : undefined,
+      };
+    },
+  };
+}
+
 /**
  * Seconds in the air that count as a long jump. Light riders on big foils go slower and get much less out of the
  * spring, with a clear step at about 185 kg per metre of foil size. Measured over all foils from 45 to 120 kg.
@@ -398,6 +434,8 @@ const POINTS: Gate[] = [];
 for (const [a, l] of [[92, 60], [57, 85], [130, 85]]) POINTS.push(leg(POINTS[POINTS.length - 1] ?? START, a, l, 9));
 /** One buoy straight upwind and one straight back down. */
 const LAPS: Gate[] = [{ x: 55, z: 95, r: 11 }, { x: 55, z: 0, r: 11 }];
+/** One buoy upwind, then a slalom back down that takes a jibe at every buoy. */
+const RIDE: Gate[] = [{ x: 55, z: 100, r: 11 }, { x: 110, z: 65, r: 11 }, { x: 55, z: 30, r: 11 }, { x: 110, z: -5, r: 11 }];
 
 export const LESSONS: WingLesson[] = [
   {
@@ -545,6 +583,20 @@ export const LESSONS: WingLesson[] = [
     keys: ['feet', 'space', 'lift', 'lean'], foils: SPRINGY, timeScale: 0.6, view: 'side', gear: { knots: 21, area: 3.8 },
     stars: ['No more than 2 failed jumps', 'Every jump landed'],
     setup: setup({ knots: 21, area: 3.8, course: 78, auto: true, options: { jumps: true, depthRange: [-0.75, -0.2] } }), tracker: (foil, mass) => jumps(3, longJump(foil, mass), 2.5, DEEP, true),
+  },
+  {
+    id: 'together', title: 'All together', needs: ['laps'], goal: 'Lift off, tack up and jibe back down in gusty wind', gates: RIDE,
+    steps: ['Ride across the wind with the wing full (W). Fast enough? Back foot (A) to lift off.', 'Zigzag up to the first buoy with tacks, then jibe from buoy to buoy on the way down.', 'In every gust: let out (S), and front foot (D) if you rise.'],
+    briefing: [
+      'This is a real ride. You have the wing, the back hand, the feet and the course, and nothing works by itself.',
+      'Do one thing at a time. In a turn, think only of the wing overhead and the way round. After it, fill the wing first, then look at your height, then at the buoy.',
+      'Turn when you have speed, not in a lull. The dial shows the next gust coming, so you can choose your moment.',
+      'Touching down doesn’t end the ride. Fill the wing, build speed and lift off again.',
+    ],
+    tip: 'Wing first, then height, then the buoy.',
+    keys: ['sheet', 'lift', 'lean', 'feet'], foils: ALL, timeScale: 0.9, view: 'chase', gear: { knots: 16, area: 4.5 },
+    stars: ['Touch down no more than 2 times', 'No touchdowns after lift-off'],
+    setup: setup({ knots: 16, area: 4.5, gusts: 0.22, course: 80, afloat: true, options: { depthRange: [ON_WATER, -0.12] } }), tracker: () => fullRide(RIDE, 300),
   },
 ];
 

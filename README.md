@@ -7,7 +7,7 @@
 A Three.js game that teaches foiling, in two courses:
 
 - **Pump foiling**: the timing of the pump, from a first glide to a 2 km downwind run.
-- **Wing foiling**: holding the wing, standing up, flying, gusts, upwind and downwind, tacks, jibes and jumps.
+- **Wing foiling**: holding the wing, standing up, flying, gusts, upwind and downwind, tacks, jibes and jumps, and one ride that combines it all.
 
 The home screen shows both side by side, each with a rider playing live. Pick one to open its lessons or free ride, and use **Change course** to come back. Link straight to a course with `#pump` or `#wing`. Each keeps its own lessons and stars. Your weight and sound setting are shared.
 

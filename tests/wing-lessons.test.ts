@@ -24,7 +24,7 @@ describe('a player who follows the cues passes', () => {
     for (const id of ['pop', 'air']) for (const mass of [45, 60, 95, 120]) for (const f of byId(id).foils) expect(passes(byId(id), f, [1, 2, 3], undefined, mass), `${id}, ${mass} kg on ${f}`).toBeGreaterThanOrEqual(2);
   });
   it.each([50, 95])('at %i kg too', (mass) => {
-    for (const id of ['stand', 'fly', 'tack', 'jibe', 'pop']) expect(passes(byId(id), '1600', [1, 2, 3], undefined, mass), id).toBeGreaterThanOrEqual(2);
+    for (const id of ['stand', 'fly', 'tack', 'jibe', 'pop', 'together']) expect(passes(byId(id), '1600', [1, 2, 3], undefined, mass), id).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -46,6 +46,10 @@ describe('the physics makes the technique necessary', () => {
   it('fails long jumps without the wing overhead', () => {
     for (const mass of [50, 75]) expect(passes(byId('air'), '1600', [1, 2, 3], (c) => ({ ...c, lift: false }), mass), `${mass} kg`).toBe(0);
   });
+  it('needs every control in the lesson that combines them', () => {
+    const without: [string, (c: WingInput) => WingInput][] = [['wing overhead', (c) => ({ ...c, lift: false })], ['back hand', (c) => ({ ...c, sheet: 0 })], ['feet', (c) => ({ ...c, foot: 0 })], ['steering', (c) => ({ ...c, lean: 0 })]];
+    for (const [name, change] of without) expect(passes(byId('together'), '1600', [1, 2], change), `without ${name}`).toBe(0);
+  });
   it('fails jumps that are never levelled', () => {
     expect(passes(byId('pop'), '1600', [1, 2, 3], (c) => ({ ...c, foot: Math.min(0, c.foot) }))).toBe(0);
   });
@@ -59,6 +63,12 @@ describe('the course', () => {
     expect(open('courses')).toEqual(expect.arrayContaining(['tack', 'jibe']));
     expect(open('courses', 'jibe')).not.toContain('laps');
     expect(open('courses', 'jibe', 'tack')).toContain('laps');
+  });
+  it('opens the lesson that combines everything without the jumps', () => {
+    const all = LESSONS.filter((l) => !['pop', 'air', 'together'].includes(l.id)), done = (l: WingLesson) => all.includes(l);
+    expect(LESSONS.at(-1)!.id).toBe('together');
+    expect(unlocked(byId('together'), done)).toBe(true);
+    expect(unlocked(byId('together'), (l) => done(l) && l.id !== 'laps')).toBe(false);
   });
   it('can be finished', () => {
     const done = new Set<WingLesson>();

@@ -73,6 +73,7 @@ How the wing course differs (research and reasoning in `docs/wing-foiling.md`):
 ## Conventions and traps
 
 - In wing lessons the wind blows from +z (`WIND_FROM`), so a rider heading +x has it from the right and the side view shows their back, with the wing beyond. Angles are measured from the wind: 90 is across, above that is downwind. Speeds are shown in knots.
+- `WingBot` corrects its course from 0.2 radians off, the same point where the HUD shows the arrow. Tighter, and a late bot weaves, which looks like a lesson that is too hard. Keep the two equal.
 - Wing sizes in lessons are for 75 kg. `areaFor` scales them with weight, and free ride undoes that because the player picks the size.
 - `tests/wing-lessons.test.ts` also checks that no lesson passes by itself and that tacks, jibes and long jumps fail without the wing overhead. Keep those true when tuning.
 - `x` is forward, `y` is up, and heading 0 is +x. `depth` is the front wing's height relative to the local surface, so it is negative under water; `y` is relative to still water. Units are SI. Speeds in lessons are usually multiples of `stallSpeed(foil, mass)`, so they scale with foil and rider weight.
