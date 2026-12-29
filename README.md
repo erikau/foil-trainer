@@ -2,7 +2,7 @@
 
 **[Play it here: foil-trainer.pages.dev](https://foil-trainer.pages.dev)**
 
-[![The home page: a rider pumps a foil past a whale, beside the list of lessons](docs/home.gif)](https://foil-trainer.pages.dev)
+[![The home screen: a rider pumping a foil on the left and a rider jibing with a wing on the right, each with a button to start the course](docs/home.gif)](https://foil-trainer.pages.dev)
 
 A Three.js game that teaches foiling, in two courses:
 
