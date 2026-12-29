@@ -1,4 +1,4 @@
-import { CL_MAX, G, GEAR_MASS, RHO, chord, liftSlope, span, stallSpeed, type Foil } from './foils.ts';
+import { CL_MAX, G, GEAR_MASS, RHO, chord, liftLag, liftSlope, profileDrag, span, stallSpeed, type Foil } from './foils.ts';
 import { WaveField, type WaterSample } from './waves.ts';
 import { WindField } from './wind.ts';
 
@@ -155,11 +155,14 @@ export class FoilSim {
   private readonly c: number;
   private readonly a: number;
   private readonly addedMass: number;
+  private readonly lag: { share: number; rate: number };
   readonly stall: number;
   private wAvg = 0;
   private rateAvg = 0;
   /** The sideways pull the rider is leaning against, newtons. */
   private felt = 0;
+  /** The angle of attack that the slow part of the lift has caught up with. */
+  private settled: number | null = null;
 
   constructor(o: SimOptions, start: StartState = {}) {
     this.foil = o.foil;
@@ -181,6 +184,7 @@ export class FoilSim {
     this.c = chord(o.foil);
     this.a = liftSlope(o.foil);
     this.addedMass = RHO * Math.PI * (this.c / 2) ** 2 * this.b;
+    this.lag = liftLag(o.foil);
     this.stall = stallSpeed(o.foil, o.riderMass);
     const x = start.x ?? 0, z = start.z ?? 0;
     const depth = start.depth ?? this.trimDepth;
@@ -300,7 +304,13 @@ export class FoilSim {
     const tipLoss = clamp((tip + 0.02) / 0.12, 0, 1) * 0.55;
     // Lift fades close to the surface and is lost when the wing breaks through.
     const surf = under2 * (1 - 0.45 * Math.exp((-2 * Math.max(0, -s.depth)) / this.c)) * (1 - tipLoss);
-    let cl = this.a * alpha;
+    // Turning the nose up swings the back of the wing down, which adds lift. The flow follows the angle three quarters back.
+    const bite = alpha + (s.pitchRate * this.c) / 2 / flow;
+    // Part of the lift arrives late, while the wake is still close behind.
+    this.settled ??= bite;
+    this.settled += (bite - this.settled) * Math.min(1, (this.lag.rate * flow * dt) / (this.c / 2));
+    const late = this.lag.share * (bite - this.settled);
+    let cl = this.a * (bite - late);
     const aStall = CL_MAX / this.a;
     // Flow separates with a delay of several chord lengths, so a quick press can
     // briefly go past the steady stall angle. Lingering there cannot.
@@ -310,7 +320,8 @@ export class FoilSim {
     const separated = Math.min(cl, 0.6 * CL_MAX);
     cl = attached * (1 - s.stall) + separated * s.stall;
     if (alpha < -0.12) cl = this.a * -0.12;
-    const cd = 0.0078 + (cl * cl) / (Math.PI * this.foil.aspect * 0.9) + 0.3 * s.stall;
+    // The same wake tilts the lift back a little, hence `cl * late`.
+    const cd = profileDrag(cl) + (cl * cl) / (Math.PI * this.foil.aspect * 0.9) + cl * late + 0.3 * s.stall;
     const L = q * this.foil.area * cl * surf;
     const wingD = q * this.foil.area * cd * under2;
 
@@ -425,6 +436,8 @@ export class FoilSim {
     const sink = w.w - s.vy, nose = s.pitch + Math.atan2(sink, Math.max(1, s.speed));
     s.landing = { time: s.t - s.airSince, height: s.top, sink, nose };
     s.legRate = 0;
+    // No wake yet, so the slow part of the lift starts from nothing.
+    this.settled = 0;
     this.trimDepth = Math.min(this.trimDepth, -0.4);
     if (this.safe) return;
     if (nose < NOSE_IN) s.fallen = 'nose-dive';

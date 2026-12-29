@@ -151,7 +151,8 @@ describe('lessons', () => {
     const ride = (seed: number, high: boolean) => {
       const run = new LessonRun(l, foilById('1600'), 75), bot = new Bot(seed, skillFor('1600'));
       while (!run.outcome && run.time < 120) {
-        if (high && run.view.band) run.view = { ...run.view, band: [-0.37, -0.11] };
+        // The height for calm water, all the way.
+        if (high && run.view.band) run.view = { ...run.view, band: [-0.35, -0.09] };
         run.step({ ...bot.act(run) });
       }
       return run.outcome;

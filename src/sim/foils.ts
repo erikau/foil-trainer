@@ -32,6 +32,19 @@ export const chord = (f: Foil) => f.area / span(f);
 export const liftSlope = (f: Foil) => (2 * Math.PI) / (1 + 2 / f.aspect);
 export const CL_MAX = 1.25;
 
+/**
+ * Drag of the wing section itself, without the part that comes from making lift. It rises steeply towards the stall.
+ * Fitted to XFOIL data for NACA 2411 and 2412 at Reynolds number 500,000 (airfoiltools.com), lift 0.2 to 1.2.
+ */
+export const profileDrag = (cl: number) => 0.0066 + 0.0255 * Math.max(0, cl - 0.5) ** 2;
+
+/**
+ * Lift answers a change of angle at once, except for `share` of it, which grows in as the wake is left behind:
+ * a fraction `rate` for each half chord travelled. Interpolated between aspect ratio 6 and infinity in table 1 of
+ * https://arxiv.org/abs/2001.06734, so it holds for aspect ratios from 6 up.
+ */
+export const liftLag = (f: Foil) => ({ share: 0.5 - 0.834 / f.aspect, rate: 0.215 + 0.996 / f.aspect });
+
 export const RHO = 1000;
 export const G = 9.81;
 export const GEAR_MASS = 8;
@@ -41,4 +54,4 @@ export const stallSpeed = (f: Foil, riderMass: number) =>
   Math.sqrt(((riderMass + GEAR_MASS) * G) / (0.5 * RHO * f.area * CL_MAX));
 
 /** Comfortable speed as a multiple of stall speed. Small foils have less in hand. */
-export const cruiseRatio = (f: Foil) => 1.45 + 0.15 * Math.min(1, Math.max(0, (f.area - 0.06) / 0.1));
+export const cruiseRatio = (f: Foil) => 1.5 + 0.1 * Math.min(1, Math.max(0, (f.area - 0.06) / 0.1));

@@ -106,7 +106,7 @@ export function freeRide(o: FreeOptions): Lesson {
     setup: (foil, mass) => {
       const stall = stallSpeed(foil, mass), base = { freshLegs: o.fresh, assists: { trim: o.trim ? 1 : 0.3 } };
       if (o.sea === 'swell') {
-        const waves = new WaveField([swell(periodFor(foil, mass, cruiseRatio(foil)), 0.035 * (0.6 + 0.4 * k), 0, -2.6)]);
+        const waves = new WaveField([swell(periodFor(foil, mass, cruiseRatio(foil)), 0.035 * (0.7 + 0.3 * k), 0, -2.6)]);
         return { options: { ...base, waves }, start: { speed: stall * 1.5 } };
       }
       if (o.sea === 'beach') return { options: { ...base, waves: beachWaves(foil, mass, 6, 0.75 * (0.5 + 0.5 * k)), trimDepth: -0.44 }, start: { speed: stall * 1.55 } };

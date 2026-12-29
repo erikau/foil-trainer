@@ -531,7 +531,7 @@ export const LESSONS: WingLesson[] = [
     tip: 'Small and tidy beats high and wild.',
     keys: ['feet', 'space', 'lean'], foils: ALL, timeScale: 0.6, view: 'side', gear: { knots: 16, area: 4 },
     stars: ['No more than 2 failed jumps', 'Every jump landed'],
-    setup: setup({ knots: 16, area: 4, course: 78, auto: true, options: { jumps: true, depthRange: [-0.56, -0.2] } }), tracker: (foil, mass) => jumps(3, 0.3, 1.9, shallow(foil, mass), false),
+    setup: setup({ knots: 16, area: 4, course: 78, auto: true, options: { jumps: true, depthRange: [-0.56, -0.2] } }), tracker: (foil, mass) => jumps(3, 0.3, 2.1, shallow(foil, mass), false),
   },
   {
     id: 'air', title: 'Hang in the air', goal: 'Land 3 long jumps under the wing',

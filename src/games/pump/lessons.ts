@@ -133,11 +133,11 @@ export const swell = (period: number, steep: number, dir = 0, phase = 0, depth =
 /** Short steep waves from several directions. */
 const CHOP: WaveSpec[] = [swell(1.5, 0.052, 2.6, 0), swell(1.9, 0.045, -2.3, 2), swell(1.2, 0.035, 1.2, 4)];
 /** Wing depth for calm water and for a patch. */
-const HIGH = -0.24, LOW = -0.44;
+const HIGH = -0.22, LOW = -0.44;
 /** Three patches, each a bit longer and rougher. Spaced by time, so faster foils get longer ones. */
 function roughPatches(foil: Foil, mass: number): Patch[] {
-  const k = stallSpeed(foil, mass) / 2.85, soft = foil.area < 0.1 ? 0.6 : foil.area < 0.14 ? 0.75 : 1;
-  return [[24, 40, 0.85], [66, 86, 1], [112, 136, 1.1]].map(([from, to, strength]) => ({ from: from * k, to: to * k, strength: strength * soft }));
+  const k = stallSpeed(foil, mass) / 2.85, soft = foil.area < 0.1 ? 0.55 : foil.area < 0.14 ? 0.68 : 1;
+  return [[24, 40, 0.95], [66, 86, 1.1], [112, 136, 1.2]].map(([from, to, strength]) => ({ from: from * k, to: to * k, strength: strength * soft }));
 }
 /** Ride high in calm water, low through each patch, and keep one beat all the way. */
 function roughRun(patches: Patch[]): Tracker & { ratio: () => number } {
@@ -415,12 +415,13 @@ function twoForOne(ride: number, crests: number): Tracker {
 const POCKET: [number, number] = [0.08, 0.42];
 /** Stay on one wave while it changes speed. Going straight, or keeping one angle, doesn't work for long. `endless` repeats the changes. */
 export function holdSwell(foil: Foil, endless = false): Tracker & { ratio: () => number } {
-  const fastest = foil.area < 0.08 ? 1.18 : 1.2;
+  // The 600 glides so well that one angle would do for a wave that hardly slows down.
+  const tiny = foil.area < 0.08, fastest = tiny ? 1.14 : 1.2;
   const parts: { pace: number; hold: number; say: string }[] = [
     { pace: 1, hold: 5, say: 'You’re on it. Stop pumping and feel it carry you.' },
-    { pace: 0.8, hold: 6, say: 'The wave is slowing down. Turn across it, or you’ll run out in front.' },
+    { pace: tiny ? 0.72 : 0.78, hold: 6, say: 'The wave is slowing down. Turn across it, or you’ll run out in front.' },
     { pace: fastest, hold: 6, say: 'Now it’s speeding up. Turn back to straight, and pump if it starts to leave you.' },
-    { pace: 0.77, hold: 6, say: 'Slowing again. Turn across it.' },
+    { pace: tiny ? 0.68 : 0.75, hold: 6, say: 'Slowing again. Turn across it.' },
     { pace: fastest, hold: 6, say: 'Speeding up again. Straighten out.' },
   ];
   const total = parts.reduce((a, b) => a + b.hold, 0);
@@ -806,8 +807,8 @@ export const LESSONS: Lesson[] = [
     keys: ['space', 'lean'], foils: SURF, timeScale: 1, cues: 'light', view: 'chase', showLift: true,
     stars: timingStars, rate: byTiming(0.5, 0.75),
     setup: (foil, mass) => ({
-      options: { waves: beachWaves(foil, mass, 6, 0.75), trimDepth: -0.44 },
-      start: { speed: stallSpeed(foil, mass) * 1.55 },
+      options: { waves: beachWaves(foil, mass, 6, 0.75), trimDepth: -0.42 },
+      start: { speed: stallSpeed(foil, mass) * 1.57 },
     }),
     tracker: () => twoForOne(3, 2),
   },

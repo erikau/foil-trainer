@@ -48,7 +48,7 @@ In lessons 7, 8, 10 and 11 the back hand trims itself, so there is one new thing
 - **Overhead** the wing hardly pulls. Tilted, it carries part of your weight, which is what makes a long jump land softly.
 - **`FoilSim`** gained a sideways force, a board that floats (`floats`), and a jump with a landing (`jumps`). A landing fails if the nose points too far under the way down, the tail slaps, or it comes in too fast.
 
-`node scripts/polar.ts` prints the resulting speeds. With 15 knots, 5 m² and 75 kg, the 1600 does about 12 knots at 50 degrees from the wind and 19 across it.
+`node scripts/polar.ts` prints the resulting speeds. With 15 knots, 5 m² and 75 kg, the 1600 does about 12 knots at 50 degrees from the wind and 20 across it.
 
 ## Jumps and body weight
 

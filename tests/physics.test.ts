@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOILS, foilById, stallSpeed } from '../src/sim/foils.ts';
+import { FOILS, foilById, liftLag, profileDrag, stallSpeed } from '../src/sim/foils.ts';
 import { DT, FoilSim, type Controls } from '../src/sim/sim.ts';
 import { WaveField, phaseSpeed } from '../src/sim/waves.ts';
 import { LIGHT_TIME, PRESS_TIME } from '../src/games/pump/rhythm.ts';
@@ -16,9 +16,9 @@ const metronome = (id: string, period: number, seconds = 30, strength = 0.85, k 
   }
   return { sim, time: sim.s.t, fallen: sim.s.fallen, speed: n ? v / n : 0 };
 };
-const fastest = (id: string) => {
+const fastest = (id: string, strength?: number) => {
   let best = { T: 0, v: 0 };
-  for (let T = 0.5; T <= 1.3; T += 0.04) { const r = metronome(id, T); if (!r.fallen && r.speed > best.v) best = { T, v: r.speed }; }
+  for (let T = 0.5; T <= 1.3; T += 0.04) { const r = metronome(id, T, 30, strength); if (!r.fallen && r.speed > best.v) best = { T, v: r.speed }; }
   return best;
 };
 
@@ -53,7 +53,8 @@ describe('pumping on flat water', () => {
   });
   it('gets faster and less forgiving with each smaller foil', () => {
     const ids = ['2000', '1600', '1200', '900'];
-    const v = ids.map((i) => fastest(i).v);
+    // Small foils only pay off with power to spare: at everyday effort the 900 is no faster than the 1200.
+    const v = ids.map((i) => fastest(i, 1).v);
     const flown = ids.map((id) => { let n = 0; for (let T = 0.4; T <= 1.6; T += 0.04) if (!metronome(id, T, 25, 0.75).fallen) n++; return n; });
     for (let i = 1; i < ids.length; i++) {
       expect(stallSpeed(foilById(ids[i]), M)).toBeGreaterThan(stallSpeed(foilById(ids[i - 1]), M));
@@ -61,6 +62,15 @@ describe('pumping on flat water', () => {
       expect(flown[i]).toBeLessThanOrEqual(flown[i - 1]);
     }
     expect(flown[3]).toBeLessThan(flown[0]);
+  });
+  it('has a lift delay between the published values for short and endless wings', () => {
+    const f = foilById('1600'), { share, rate } = liftLag(f);
+    expect(share).toBeGreaterThan(0.361); expect(share).toBeLessThan(0.5);
+    expect(rate).toBeGreaterThan(0.215); expect(rate).toBeLessThan(0.381);
+  });
+  it('has the drag of a real wing section, low in the middle and steep near the stall', () => {
+    // NACA 2411 and 2412 at Reynolds number 500,000, averaged.
+    for (const [cl, cd] of [[0.4, 0.0066], [0.6, 0.0074], [0.8, 0.0088], [1, 0.0127], [1.2, 0.0203]]) expect(Math.abs(profileDrag(cl) - cd)).toBeLessThan(0.0015);
   });
   it('cannot be sustained on the 600', () => {
     for (let T = 0.5; T <= 1.2; T += 0.05) expect(metronome('600', T, 40).fallen).not.toBeNull();

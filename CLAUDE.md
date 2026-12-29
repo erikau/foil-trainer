@@ -77,6 +77,7 @@ How the wing course differs (research and reasoning in `docs/wing-foiling.md`):
 - `tests/wing-lessons.test.ts` also checks that no lesson passes by itself and that tacks, jibes and long jumps fail without the wing overhead. Keep those true when tuning.
 - `x` is forward, `y` is up, and heading 0 is +x. `depth` is the front wing's height relative to the local surface, so it is negative under water; `y` is relative to still water. Units are SI. Speeds in lessons are usually multiples of `stallSpeed(foil, mass)`, so they scale with foil and rider weight.
 - `foot` is +1 for the front foot (nose down, D) and -1 for the back foot (nose up, A).
+- Section drag (`profileDrag`) and lift delay (`liftLag`) in `foils.ts` come from published data, with the source beside each. Tune lessons and waves around them, not the other way round. Drag climbs steeply at high lift, so the 900 and 600 react most to small changes in speed or wave height.
 - `LIGHT_TIME` exists twice with different meanings: in `sim.ts` it is how long the rider stays light after a release, and in `rhythm.ts` it is the coached pause between presses.
 - The wave maths exists twice: in `sim/waves.ts` and as GLSL in `engine/water.ts`. Change both together. The shader handles at most 5 wave trains and 4 rough patches.
 - Lesson and foil ids are the keys for saved stars in `localStorage` (`foil-trainer/pump`), so renaming one loses progress. The ids `glide` and `free` also have special cases: `glide` in `index.ts`, `hud.ts` and `bot.ts`, `free` in `index.ts` and `hud.ts`.
