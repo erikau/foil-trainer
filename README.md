@@ -1,4 +1,4 @@
-# Pump Foil Trainer
+# Foil Trainer
 
 **[Play it here: foil-trainer.pages.dev](https://foil-trainer.pages.dev)**
 
